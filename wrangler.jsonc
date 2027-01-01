@@ -1,0 +1,1 @@
+{"ai":{"binding":"AI"},"assets":{"binding":"ASSETS","directory":"./public"},"compatibility_date":"2026-12-31","d1_databases":[{"binding":"DB","database_id":"51f3c1e7-4111-4011-a069-53163bf7ac1c","database_name":"emperor-agent-os"}],"main":"src/worker.js","name":"emperor-agent-os","observability":{"enabled":true}}

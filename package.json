@@ -1,0 +1,14 @@
+{
+  "description": "Free swarm AI agent in an obsidian-and-gold luxury interface. Stronger, faster and smarter with more users. Everything free, no credentials.",
+  "name": "emperor-agent-os",
+  "private": true,
+  "scripts": {
+    "check": "node --check public/app.js && node --check src/worker.js && node --check src/swarm-core.js",
+    "deploy": "npx wrangler deploy",
+    "dev": "npx wrangler dev",
+    "test": "node --test tests/*.test.mjs",
+    "bundle": "node scripts/build-cloudflare-bundle.mjs"
+  },
+  "type": "module",
+  "version": "0.4.0"
+}

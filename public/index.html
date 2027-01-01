@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>الإمبراطور</title>
+<meta name="description" content="وكيل سرب مجاني. اكتب مهمتك فقط.">
+<meta name="theme-color" content="#050505">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="glow glow-a"></div><div class="glow glow-b"></div>
+
+<header>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18.5h18M4.2 18.5 2.6 8.2l5.9 3.9L12 5l3.5 7.1 5.9-3.9-1.6 10.3z"/></svg></span>
+    <strong id="brandName">الإمبراطور</strong>
+  </div>
+  <div class="head-end">
+    <button id="connectBtn" class="icon-btn" aria-label="ربط التطبيقات والمواقع" title="ربط التطبيقات والمواقع">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 13.5a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5M13.5 10.5a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg>
+    </button>
+    <div id="strength" class="strength" title="قوة السرب" aria-label="قوة السرب">
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
+        <circle id="ringFg" class="ring-fg" cx="22" cy="22" r="19"></circle>
+      </svg>
+      <span id="strengthNum">–</span>
+    </div>
+    <div class="menu-wrap">
+      <button id="menuBtn" class="icon-btn" aria-label="الإعدادات" aria-haspopup="true" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+      </button>
+      <div id="menu" class="menu" hidden>
+        <button id="contributeBtn" class="menu-row" role="switch" aria-checked="false" title="تصنيف محلي وتخزين على جهازك فقط">
+          <span id="contributeLabel">ساهم بجهازي</span><span class="switch" aria-hidden="true"><span></span></span>
+        </button>
+        <div class="menu-langs" id="langRow" role="group" aria-label="اللغة">
+          <button data-lang="ar">العربية</button><button data-lang="en">EN</button>
+          <button data-lang="fr">FR</button><button data-lang="es">ES</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section id="hero">
+    <div id="orb" data-state="idle" aria-hidden="true">
+      <span class="orb-ring r1"></span><span class="orb-ring r2"></span><span class="orb-ring r3"></span>
+      <span class="orb-core"><svg viewBox="0 0 24 24"><path d="M3 18.5h18M4.2 18.5 2.6 8.2l5.9 3.9L12 5l3.5 7.1 5.9-3.9-1.6 10.3z"/></svg></span>
+      <span class="orb-node n1"></span><span class="orb-node n2"></span><span class="orb-node n3"></span>
+    </div>
+    <h1 id="title">ماذا نُنجز؟</h1>
+  </section>
+
+  <section id="thread" aria-live="polite"></section>
+
+  <div id="activity" hidden aria-label="السرب يعمل">
+    <span class="node"></span><span class="node"></span><span class="node"></span>
+    <span class="shimmer"></span>
+  </div>
+</main>
+
+<footer>
+  <div class="composer" id="composer">
+    <div class="modes" role="tablist" aria-label="الوضع">
+      <button id="modeSwarm" class="active" role="tab" aria-selected="true">سرب</button>
+      <button id="modeFast" role="tab" aria-selected="false">سريع</button>
+    </div>
+    <textarea id="input" rows="1" placeholder="اكتب مهمتك…" aria-label="مهمتك" autocomplete="off"></textarea>
+    <button id="send" aria-label="إرسال">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6.5 6.5L12 5l6.5 6.5"/></svg>
+    </button>
+  </div>
+</footer>
+<dialog id="connectDialog" aria-label="ربط التطبيقات والمواقع">
+  <div class="sheet-head"><h2>اربط عالمك</h2>
+    <button id="connectClose" class="icon-btn" aria-label="إغلاق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="platformGrid" class="platform-grid"></div>
+  <div class="site-row">
+    <input id="siteUrl" type="url" inputmode="url" placeholder="الصق رابط موقع لربطه…" aria-label="رابط موقع">
+    <button id="siteBtn">اربط</button>
+  </div>
+  <div id="siteList" class="site-list"></div>
+  <p id="connectMsg" class="connect-msg"></p>
+  <div class="share-row">
+    <button data-share="whatsapp">WhatsApp</button><button data-share="telegram">Telegram</button>
+    <button data-share="x">X</button><button data-share="facebook">Facebook</button>
+  </div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
