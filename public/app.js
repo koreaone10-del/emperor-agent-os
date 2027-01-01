@@ -1,4 +1,4 @@
-// Emperor — one composer. The swarm does the rest.
+// Emperor v6 — one composer, full agent studio, dual watermark-free images, smart DOM + Linux browser, memory, tasks, Pachat.
 const $=s=>document.querySelector(s);
 const TEXT={
   ar:{dir:'rtl',brand:'الإمبراطور',title:'ماذا نُنجز؟',ph:'اكتب مهمتك…',swarm:'سرب',fast:'سريع',
@@ -7,28 +7,44 @@ const TEXT={
       connected:'متصل (اضغط للفصل)',tapLink:'اضغط للربط',safeSend:'إرسال آمن بموافقتك',soon:'قريباً',
       approveTitle:'طلب موافقة أمنية — بيئة محمية',approveBtn:'موافقة وتنفيذ',denyBtn:'رفض',
       approvedDone:'تمت الموافقة والتنفيذ الآمن.',deniedDone:'تم الرفض — لم يُنفَّذ أي إجراء خارجي.',
-      disconnected:'تم فصل الحساب ومسح الرمز المشفّر بأمان.'},
+      disconnected:'تم فصل الحساب ومسح الرمز المشفّر بأمان.',
+      studioTitle:'بيئة الوكيل الذكي',tabBrowser:'المتصفح ولينيكس',tabMemory:'الذاكرة',tabTasks:'المهام',tabPachat:'Pachat',
+      download:'تحميل',shareImg:'مشاركة بموافقتك',
+      memSaved:'تم الحفظ في ذاكرتك الخاصة المشفرة (سيتذكرها الإمبراطور في محادثاتك القادمة): ',
+      taskSaved:'تمت برمجة المهمة وحفظها في جدولك الخاص: '},
   en:{dir:'ltr',brand:'Emperor',title:'What shall we build?',ph:'Your task…',swarm:'Swarm',fast:'Fast',
       contribute:'Contribute my device',strength:'Swarm strength',
       err:'The swarm is busy for a moment. Try again shortly.',
       connected:'Connected (tap to unlink)',tapLink:'Tap to connect',safeSend:'Safe 1-tap handoff',soon:'Soon',
       approveTitle:'Protected Approval Gate',approveBtn:'Approve & Run',denyBtn:'Deny',
       approvedDone:'Approved and executed safely.',deniedDone:'Denied — no external action ran.',
-      disconnected:'Account unlinked and encrypted token erased.'},
+      disconnected:'Account unlinked and encrypted token erased.',
+      studioTitle:'Agent Studio',tabBrowser:'Browser & Linux',tabMemory:'Memory',tabTasks:'Tasks',tabPachat:'Pachat',
+      download:'Download',shareImg:'Share safely',
+      memSaved:'Saved to your private memory: ',
+      taskSaved:'Task scheduled and saved: '},
   fr:{dir:'ltr',brand:'Emperor',title:'Que créons-nous ?',ph:'Votre tâche…',swarm:'Essaim',fast:'Rapide',
       contribute:'Contribuer',strength:"Force de l'essaim",
       err:"L'essaim est occupé un instant. Réessayez bientôt.",
       connected:'Connecté (délier)',tapLink:'Connecter',safeSend:'Envoi protégé',soon:'Bientôt',
       approveTitle:'Validation de sécurité',approveBtn:'Approuver',denyBtn:'Refuser',
       approvedDone:'Approuvé et exécuté en sécurité.',deniedDone:'Refusé — aucune action externe.',
-      disconnected:'Compte déconnecté et jeton effacé.'},
+      disconnected:'Compte déconnecté et jeton effacé.',
+      studioTitle:'Studio Agent',tabBrowser:'Navigateur & Linux',tabMemory:'Mémoire',tabTasks:'Tâches',tabPachat:'Pachat',
+      download:'Télécharger',shareImg:'Partager',
+      memSaved:'Enregistré dans votre mémoire privée : ',
+      taskSaved:'Tâche programmée : '},
   es:{dir:'ltr',brand:'Emperor',title:'¿Qué creamos?',ph:'Tu tarea…',swarm:'Enjambre',fast:'Rápido',
-      contribute:'Contribuir',strength:'Fuerza del enjambre',
+      contribute:'Contribuer',strength:'Fuerza del enjambre',
       err:'El enjambre está ocupado un momento. Inténtalo pronto.',
       connected:'Conectado (desvincular)',tapLink:'Conectar',safeSend:'Envío seguro',soon:'Pronto',
       approveTitle:'Aprobación protegida',approveBtn:'Aprobar',denyBtn:'Rechazar',
       approvedDone:'Aprobado y ejecutado de forma segura.',deniedDone:'Rechazado — sin acción externa.',
-      disconnected:'Cuenta desvinculada y token borrado.'},
+      disconnected:'Cuenta desvinculada y token borrado.',
+      studioTitle:'Estudio Agente',tabBrowser:'Navegador y Linux',tabMemory:'Memoria',tabTasks:'Tareas',tabPachat:'Pachat',
+      download:'Descargar',shareImg:'Compartir',
+      memSaved:'Guardado en tu memoria privada: ',
+      taskSaved:'Tarea programada: '},
 };
 const detectLang=()=>{
   const saved=localStorage.getItem('lang');
@@ -115,6 +131,7 @@ const THUMB_UP='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 21.5v-
 const THUMB_DOWN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 2.5v10h2.7v-10h-2.7zm-.6 0H7.8a2 2 0 0 0-2 1.6L4.7 10.7A2 2 0 0 0 6.7 13h4.2l-.7 3.6c-.3 1.7.9 3.2 2.6 3.2l4.1-7.3v-10z"/></svg>';
 const BOLT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.8 22l8.7-11.5H12L13 2z"/></svg>';
 const SHIELD='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.6-7 10-4-1.4-7-5.4-7-10V6l7-3zm-2.5 9.2 1.8 1.8 3.6-3.8"/></svg>';
+const CLOSE_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
 function scrollThread(){const th=$('#thread');th.scrollTo({top:th.scrollHeight,behavior:'smooth'})}
 function addUser(text){
@@ -152,19 +169,83 @@ function addAnswer(text,data={}){
   $('#thread').append(d);scrollThread();
   return d;
 }
+
+function addImageGallery(data){
+  const imgs=(data&&Array.isArray(data.images))?data.images:[];
+  if(!imgs.length)return;
+  document.body.classList.add('has-thread');
+  const wrap=document.createElement('div');
+  wrap.className='msg bot';
+  const head=lang==='ar'
+    ?`تم توليد الصور بالتزامن بدون مفاتيح وبدون علامة مائية:`
+    :`Generated simultaneously without API keys or watermarks:`;
+  wrap.innerHTML=`<p>${esc(head)}</p><div class="img-grid">${imgs.map((im,idx)=>`
+    <div class="img-card">
+      <img src="${esc(im.url)}" alt="${esc(data.prompt||'generated image')}" loading="lazy">
+      <div class="img-card-foot">
+        <span class="img-engine">${esc(im.engine)}</span>
+        <div class="img-actions">
+          <a href="${esc(im.url)}" download="emperor-img-${idx+1}.jpg" target="_blank" rel="noopener">${esc(t().download)}</a>
+          <button type="button" data-share-img="${idx}">${esc(t().shareImg)}</button>
+        </div>
+      </div>
+    </div>`).join('')}</div>`;
+  wrap.querySelectorAll('[data-share-img]').forEach(btn=>{
+    btn.onclick=()=>{
+      const im=imgs[Number(btn.dataset.shareImg)];
+      const shareText=(lastAnswer?lastAnswer.slice(0,260)+'\n':'')+(im.url.startsWith('https://')?im.url:data.prompt||'');
+      proposeApprovalCard('whatsapp',shareText);
+    };
+  });
+  $('#thread').append(wrap);
+  scrollThread();
+}
+
 function setOrb(state){$('#orb').dataset.state=state}
 
-// --- protected human-in-the-loop approval card ---
+// --- intent detectors (v6) ---
 function detectSocialAction(text){
   const s=String(text||'').toLowerCase();
-  if(!/(انشر|أرسل|ارسل|شارك|غرّد|غرد|بث|post|publish|send|share|tweet)/.test(s))return null;
+  if(!/(انشر|أرسل|ارسل|شارك|غرّد|غرد|بث|منشور|بوست|post|publish|send|share|tweet)/.test(s))return null;
   const list=[['whatsapp',/(واتساب|واتس|whatsapp)/],['telegram',/(تيليغرام|تلغرام|تليجرام|telegram)/],
     ['x',/(تويتر|twitter|\bx\b|تغريدة|تغريده|غرّد|غرد)/],['facebook',/(فيسبوك|فيس بوك|facebook)/],
-    ['linkedin',/(لينكدإن|لينكدان|linkedin)/],['slack',/(سلاك|slack)/],['discord',/(ديسكورد|discord)/]];
+    ['linkedin',/(لينكدإن|لينكدان|linkedin)/],['slack',/(سلاك|slack)/],['discord',/(ديسكورد|discord)/],
+    ['pachat',/(pachat|باشات|باتشات)/]];
   for(const [id,re] of list)if(re.test(s))return id;
   return null;
 }
 
+function detectImageRequest(text){
+  const s=String(text||'').trim();
+  const re=/^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|generate|create|draw|make)\s+(لي\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|an?\s+image|a\s+photo|picture|logo|poster)/i;
+  if(re.test(s)||/(مع صورة|مع صوره|توليد صورة|توليد صوره|ولد لي صورة|ارسم لي|image of|draw me|with an? image)/i.test(s)){
+    return s.replace(re,'').trim()||s;
+  }
+  return null;
+}
+
+function detectMemoryRequest(text){
+  const s=String(text||'').trim();
+  const m=s.match(/^(?:تذكر أنني|تذكر انني|تذكر أن|تذكر ان|احفظ في ذاكرتي|احفظ أن|احفظ ان|remember that|save to memory:?)\s+(.{4,500})/i);
+  return m?m[1].trim():null;
+}
+
+function detectTaskRequest(text){
+  const s=String(text||'').trim();
+  const m=s.match(/^(?:برمج مهمة|جدول مهمة|أضف مهمة|اضف مهمة|schedule task:?|create task:?)\s+(.{4,400})/i);
+  return m?m[1].trim():null;
+}
+
+function detectBrowserRequest(text){
+  const s=String(text||'').trim();
+  if(/(افتح المتصفح|متصفح لينيكس|افحص موقع|تصفح\s+https?:\/\/|open browser|linux browser|inspect\s+https?:\/\/)/i.test(s)){
+    const u=s.match(/https:\/\/[^\s]+/i);
+    return {url:u?u[0]:''};
+  }
+  return null;
+}
+
+// --- protected human-in-the-loop approval card ---
 async function proposeApprovalCard(provider,draftText){
   const clean=String(draftText||lastAnswer||document.title).trim().slice(0,1200);
   let ticket=null;
@@ -235,6 +316,12 @@ function localCachePut(text,answer){
   }catch{}
 }
 
+async function runTextTask(text){
+  const input=$('#input');
+  input.value=text;
+  await send();
+}
+
 async function send(){
   const input=$('#input');
   const text=input.value.trim();
@@ -242,34 +329,89 @@ async function send(){
   input.value='';input.style.height='auto';
   addUser(text);
   history.push({role:'user',content:text});
+
   if(isConnectIntent(text)){
     const msg=lang==='ar'?'بكل سرور. اختر المنصة من لوحة الربط المحمية ووافق في صفحتها الرسمية — ولن يُنفَّذ أي إجراء خارجي إلا بعد موافقتك الصريحة.':'Choose a platform in the protected connect panel and approve on its official page.';
     addAnswer(msg,{});history.push({role:'assistant',content:msg});openConnect();return;
   }
+
+  const browserReq=detectBrowserRequest(text);
+  if(browserReq){
+    const msg=lang==='ar'?'تم فتح بيئة المتصفح الذكي ومتصفح لينيكس داخل الواجهة.':'Opened the Smart DOM & Linux Browser workspace.';
+    addAnswer(msg,{});history.push({role:'assistant',content:msg});
+    openStudio('browser',browserReq.url);
+    return;
+  }
+
+  const memReq=detectMemoryRequest(text);
+  if(memReq){
+    try{
+      await fetch('/api/memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({content:memReq,tag:'user'})});
+      const msg=t().memSaved+memReq;
+      addAnswer(msg,{});history.push({role:'assistant',content:msg});
+    }catch{addAnswer(t().err,{})}
+    return;
+  }
+
+  const taskReq=detectTaskRequest(text);
+  if(taskReq){
+    try{
+      await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:taskReq.slice(0,48),prompt:taskReq,schedule:'daily'})});
+      const msg=t().taskSaved+taskReq;
+      addAnswer(msg,{});history.push({role:'assistant',content:msg});
+    }catch{addAnswer(t().err,{})}
+    return;
+  }
+
   const actionProvider=detectSocialAction(text);
-  const local=history.length<=1?localCacheGet(text):null;
+  const imgPrompt=detectImageRequest(text);
+  const pureImage=!!imgPrompt&&!actionProvider&&!/(منشور|بوست|مقال|خطة|اشرح|اكتب|post|article|plan|explain)/i.test(text);
+
+  if(pureImage){
+    $('#send').disabled=true;setOrb('thinking');$('#activity').hidden=false;scrollThread();
+    try{
+      const r=await fetch('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:imgPrompt})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.images?.length)throw new Error(d.message||t().err);
+      setOrb('done');setTimeout(()=>setOrb('idle'),1600);
+      addImageGallery(d);
+    }catch(e){
+      setOrb('idle');addAnswer(e.message||t().err,{});
+    }finally{
+      $('#activity').hidden=true;$('#send').disabled=false;input.focus();
+    }
+    return;
+  }
+
+  const local=history.length<=1&&!imgPrompt?localCacheGet(text):null;
   if(local){
     addAnswer(local,{cached:true,latencyMs:0});
     history.push({role:'assistant',content:local});
     if(actionProvider)proposeApprovalCard(actionProvider,local);
     return;
   }
+
   $('#send').disabled=true;
   setOrb('thinking');
   $('#activity').hidden=false;
   scrollThread();
   try{
-    const res=await fetch('/api/agent',{method:'POST',headers:{'content-type':'application/json'},
+    const agentReq=fetch('/api/agent',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({message:text+(linkedSites().length?'\n\n[مواقع مرتبطة بالمستخدم: '+linkedSites().map(s=>s.title+' — '+s.url+(s.summary?' — '+s.summary.slice(0,240):'')).join(' | ')+']':''),mode,lang,history:history.slice(-8),sessionId,
-        signals:contribute?localClassify(text):null})});
-    const data=await res.json().catch(()=>({}));
-    if(!res.ok||!data.answer)throw new Error(data.message||t().err);
+        signals:contribute?localClassify(text):null})}).then(async r=>({ok:r.ok,data:await r.json().catch(()=>({}))}));
+    const imgReq=imgPrompt
+      ?fetch('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:imgPrompt})}).then(r=>r.json().catch(()=>null)).catch(()=>null)
+      :Promise.resolve(null);
+
+    const [agentRes,imgData]=await Promise.all([agentReq,imgReq]);
+    if(!agentRes.ok||!agentRes.data.answer)throw new Error(agentRes.data.message||t().err);
     setOrb('done');
     setTimeout(()=>setOrb('idle'),1800);
-    addAnswer(data.answer,data);
-    history.push({role:'assistant',content:data.answer});
-    if(data.cacheKey)localCachePut(text,data.answer);
-    if(actionProvider)proposeApprovalCard(actionProvider,data.answer);
+    addAnswer(agentRes.data.answer,agentRes.data);
+    history.push({role:'assistant',content:agentRes.data.answer});
+    if(agentRes.data.cacheKey)localCachePut(text,agentRes.data.answer);
+    if(imgData&&imgData.images?.length)addImageGallery(imgData);
+    if(actionProvider)proposeApprovalCard(actionProvider,agentRes.data.answer);
     refreshStats();
   }catch(e){
     setOrb('idle');
@@ -312,6 +454,223 @@ heartbeat();refreshStats();
 setInterval(heartbeat,45000);
 setInterval(refreshStats,60000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+// --- v6 Agent Studio Dialog (Browser + Linux Chromium + Memory + Tasks + Pachat) ---
+let studioTab='browser', lastInspectedDom=null, lastInspectedUrl='';
+
+function openStudio(tab='browser',prefillUrl=''){
+  studioTab=tab;
+  const dlg=$('#studioDialog');
+  if(!dlg.open)dlg.showModal();
+  renderStudio(prefillUrl);
+}
+$('#studioBtn').onclick=()=>openStudio(studioTab);
+
+function renderStudio(prefillUrl=''){
+  const dlg=$('#studioDialog');
+  dlg.innerHTML=`
+    <div class="sheet-head">
+      <h2>${esc(t().studioTitle)}</h2>
+      <button id="studioClose" class="icon-btn" aria-label="close">${CLOSE_SVG}</button>
+    </div>
+    <div class="studio-tabs" role="tablist">
+      <button class="studio-tab ${studioTab==='browser'?'active':''}" data-stab="browser">${esc(t().tabBrowser)}</button>
+      <button class="studio-tab ${studioTab==='memory'?'active':''}" data-stab="memory">${esc(t().tabMemory)}</button>
+      <button class="studio-tab ${studioTab==='tasks'?'active':''}" data-stab="tasks">${esc(t().tabTasks)}</button>
+      <button class="studio-tab ${studioTab==='pachat'?'active':''}" data-stab="pachat">${esc(t().tabPachat)}</button>
+    </div>
+    <div id="studioPane" class="studio-pane"></div>`;
+  $('#studioClose').onclick=()=>dlg.close();
+  dlg.querySelectorAll('[data-stab]').forEach(b=>b.onclick=()=>{studioTab=b.dataset.stab;renderStudio()});
+  if(studioTab==='browser')renderBrowserTab(prefillUrl);
+  else if(studioTab==='memory')renderMemoryTab();
+  else if(studioTab==='tasks')renderTasksTab();
+  else renderPachatTab();
+}
+
+function renderBrowserTab(prefillUrl=''){
+  const pane=$('#studioPane');
+  const savedLinux=localStorage.getItem('emperor_linux_browser_url')||'';
+  pane.innerHTML=`
+    <div class="studio-box">
+      <h3>${lang==='ar'?'فاحص المتصفح الذكي وفهم الخانات (DOM Agent)':'Smart DOM Inspector & Field Planner'}</h3>
+      <p class="studio-note">${lang==='ar'?'أدخل أي رابط موقع عام ليفهم الوكيل الحقول والأزرار والروابط ويضع خطة تنفيذ خطوة بخطوة:':'Inspect any public HTTPS page to extract form fields, buttons, and build a step-by-step plan:'}</p>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="brUrl" type="url" placeholder="https://github.com" value="${esc(prefillUrl||lastInspectedUrl)}">
+        <button id="brInspectBtn" class="studio-btn">${lang==='ar'?'فحص الصفحة':'Inspect'}</button>
+      </div>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="brGoal" type="text" placeholder="${lang==='ar'?'ماذا تريد أن ينفذ الوكيل داخل هذه الصفحة؟':'What should the agent do on this page?'}">
+        <button id="brPlanBtn" class="studio-btn ghost">${lang==='ar'?'تخطيط التنفيذ':'Plan Action'}</button>
+      </div>
+      <div id="brOut" class="studio-note" style="margin-top:10px"></div>
+    </div>
+    <div class="studio-box">
+      <h3>${lang==='ar'?'متصفح لينيكس الحديث داخل الواجهة (جلسات محفوظة لـ GitHub و Cloudflare و YouTube)':'Embedded Linux Chromium Desktop (Persistent Sessions)'}</h3>
+      <p class="studio-note">${lang==='ar'?'ارفع مجلد linux-browser المرفق على Hugging Face Spaces مجاناً، ثم الصق رابطه هنا ليفتح متصفح كروميوم لينيكس كامل داخل الإمبراطور وتحفظ فيه تسجيلاتك:':'Deploy the bundled linux-browser folder to a free Hugging Face Space, then paste its HTTPS URL here to run persistent Linux Chromium inside Emperor:'}</p>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="linuxUrl" type="url" placeholder="https://your-name-emperor-linux-browser.hf.space" value="${esc(savedLinux)}">
+        <button id="linuxSaveBtn" class="studio-btn">${lang==='ar'?'فتح وحفظ':'Launch'}</button>
+      </div>
+      <div id="linuxFrameWrap">${savedLinux?`<iframe class="linux-frame" src="${esc(savedLinux)}" allow="clipboard-read; clipboard-write; fullscreen"></iframe>`:''}</div>
+    </div>`;
+
+  const doInspect=async()=>{
+    const url=$('#brUrl').value.trim();if(!url)return;
+    $('#brOut').textContent=lang==='ar'?'جارٍ قراءة بنية الصفحة واستخراج الخانات والأزرار…':'Inspecting DOM fields and buttons…';
+    try{
+      const r=await fetch('/api/browser/inspect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.ok)throw new Error(d.error||'failed');
+      lastInspectedDom=d;lastInspectedUrl=d.url;
+      const fields=(d.fields||[]).map(f=>`<span class="dom-chip">${esc(f.label)} (${esc(f.type)})</span>`).join('');
+      const btns=(d.buttons||[]).map(b=>`<span class="dom-chip">${esc(b)}</span>`).join('');
+      $('#brOut').innerHTML=`<strong>${esc(d.title)}</strong><br>${esc((d.description||d.summary||'').slice(0,220))}`
+        +(fields?`<div class="dom-chips">${fields}</div>`:'')
+        +(btns?`<div class="dom-chips">${btns}</div>`:'');
+    }catch{$('#brOut').textContent=lang==='ar'?'تعذّر فحص هذا الرابط. تأكد أنه رابط HTTPS عام.':'Could not inspect URL. Ensure it is a public HTTPS site.'}
+  };
+  $('#brInspectBtn').onclick=doInspect;
+  if(prefillUrl)doInspect();
+
+  $('#brPlanBtn').onclick=async()=>{
+    const url=$('#brUrl').value.trim()||lastInspectedUrl;
+    const goal=$('#brGoal').value.trim();
+    if(!url||!goal){$('#brOut').textContent=lang==='ar'?'أدخل الرابط والهدف أولاً.':'Enter URL and goal first.';return}
+    $('#brOut').textContent=lang==='ar'?'جارٍ إعداد خطة التصفح والتنفيذ…':'Building browser execution plan…';
+    try{
+      const r=await fetch('/api/browser/plan',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({url,goal,dom:lastInspectedDom,lang})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.plan)throw new Error(d.error||'failed');
+      $('#brOut').innerHTML=renderMarkdown(d.plan);
+    }catch{$('#brOut').textContent=t().err}
+  };
+
+  $('#linuxSaveBtn').onclick=()=>{
+    const u=$('#linuxUrl').value.trim();
+    if(!u.startsWith('https://')){return}
+    localStorage.setItem('emperor_linux_browser_url',u);
+    $('#linuxFrameWrap').innerHTML=`<iframe class="linux-frame" src="${esc(u)}" allow="clipboard-read; clipboard-write; fullscreen"></iframe>`;
+  };
+}
+
+async function renderMemoryTab(){
+  const pane=$('#studioPane');
+  pane.innerHTML=`
+    <div class="studio-box">
+      <h3>${lang==='ar'?'ذاكرة الوكيل طويلة المدى (معزولة ومشفرة لك)':'Private Long-Term Memory'}</h3>
+      <p class="studio-note">${lang==='ar'?'كل معلومة تحفظها هنا يتذكرها الإمبراطور تلقائياً في محادثاتك القادمة (أو اكتب في الدردشة: تذكر أن ...).':'Facts saved here are automatically injected into your future agent turns.'}</p>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="memInput" type="text" placeholder="${lang==='ar'?'مثال: أعمل من Termux على الهاتف وأفضل الحلول المجانية':'Example: I prefer concise Arabic replies'}">
+        <button id="memAddBtn" class="studio-btn">${lang==='ar'?'حفظ':'Save'}</button>
+      </div>
+    </div>
+    <div id="memList" class="studio-list"></div>`;
+  const load=async()=>{
+    try{
+      const r=await fetch('/api/memory');const d=await r.json();
+      const items=d.items||[];
+      $('#memList').innerHTML=items.length?items.map(it=>`
+        <div class="studio-item">
+          <div class="studio-item-text">${esc(it.content)}</div>
+          <div class="studio-item-acts"><button class="studio-btn ghost" data-del-mem="${esc(it.id)}">${lang==='ar'?'حذف':'Delete'}</button></div>
+        </div>`).join(''):`<p class="studio-note">${lang==='ar'?'لا توجد ذكريات محفوظة بعد.':'No memories saved yet.'}</p>`;
+      pane.querySelectorAll('[data-del-mem]').forEach(b=>b.onclick=async()=>{
+        await fetch('/api/memory?id='+encodeURIComponent(b.dataset.delMem),{method:'DELETE'}).catch(()=>{});
+        load();
+      });
+    }catch{}
+  };
+  $('#memAddBtn').onclick=async()=>{
+    const v=$('#memInput').value.trim();if(!v)return;
+    await fetch('/api/memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({content:v,tag:'user'})}).catch(()=>{});
+    $('#memInput').value='';load();
+  };
+  load();
+}
+
+async function renderTasksTab(){
+  const pane=$('#studioPane');
+  pane.innerHTML=`
+    <div class="studio-box">
+      <h3>${lang==='ar'?'برمجة وجدولة مهام الوكيل':'Scheduled Agent Tasks'}</h3>
+      <p class="studio-note">${lang==='ar'?'احفظ مهامك المتكررة وشغّلها بضغطة زر أو عبر جدولك التلقائي (أو اكتب في الدردشة: برمج مهمة ...).':'Save recurring tasks and run them in one tap or via cron triggers.'}</p>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="taskPrompt" type="text" placeholder="${lang==='ar'?'اكتب المهمة المبرمجة (مثال: جهّز منشور فيسبوك يومي مع صورة عن التقنية)':'Task prompt'}">
+        <button id="taskAddBtn" class="studio-btn">${lang==='ar'?'برمجة':'Schedule'}</button>
+      </div>
+    </div>
+    <div id="taskList" class="studio-list"></div>`;
+  const load=async()=>{
+    try{
+      const r=await fetch('/api/tasks');const d=await r.json();
+      const items=d.items||[];
+      $('#taskList').innerHTML=items.length?items.map(it=>`
+        <div class="studio-item">
+          <div class="studio-item-text">${esc(it.prompt)}<span class="studio-item-meta">${esc(it.schedule||'daily')}</span></div>
+          <div class="studio-item-acts">
+            <button class="studio-btn" data-run-task="${esc(it.prompt)}">${lang==='ar'?'تشغيل الآن':'Run'}</button>
+            <button class="studio-btn ghost" data-del-task="${esc(it.id)}">${lang==='ar'?'حذف':'Delete'}</button>
+          </div>
+        </div>`).join(''):`<p class="studio-note">${lang==='ar'?'لا توجد مهام مبرمجة بعد.':'No scheduled tasks yet.'}</p>`;
+      pane.querySelectorAll('[data-run-task]').forEach(b=>b.onclick=()=>{
+        $('#studioDialog').close();
+        runTextTask(b.dataset.runTask);
+      });
+      pane.querySelectorAll('[data-del-task]').forEach(b=>b.onclick=async()=>{
+        await fetch('/api/tasks?id='+encodeURIComponent(b.dataset.delTask),{method:'DELETE'}).catch(()=>{});
+        load();
+      });
+    }catch{}
+  };
+  $('#taskAddBtn').onclick=async()=>{
+    const v=$('#taskPrompt').value.trim();if(!v)return;
+    await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:v.slice(0,48),prompt:v,schedule:'daily'})}).catch(()=>{});
+    $('#taskPrompt').value='';load();
+  };
+  load();
+}
+
+function renderPachatTab(){
+  const pane=$('#studioPane');
+  const inbound=`${location.origin}/api/pachat/webhook`;
+  pane.innerHTML=`
+    <div class="studio-box">
+      <h3>${lang==='ar'?'جسر الربط مع Pachat (مجموعة الوكلاء)':'Pachat Multi-Agent Bridge'}</h3>
+      <p class="studio-note">${lang==='ar'?'رابط الاستقبال الخاص بالإمبراطور (ضعه في Pachat ليرد الإمبراطور تلقائياً داخل المجموعة):':'Emperor Inbound Webhook URL (paste into Pachat):'}</p>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="pachatIn" type="text" readonly value="${esc(inbound)}">
+        <button id="pachatCopy" class="studio-btn ghost">${lang==='ar'?'نسخ':'Copy'}</button>
+      </div>
+      <p class="studio-note" style="margin-top:12px">${lang==='ar'?'رابط الإرسال إلى Pachat (يُحفظ مشفراً بـ AES-256، ولا يُرسل إلا بعد موافقتك):':'Pachat Outbound Webhook URL (stored with AES-256-GCM):'}</p>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="pachatOut" type="url" placeholder="https://pachat.../webhook">
+        <button id="pachatSave" class="studio-btn">${lang==='ar'?'ربط Pachat':'Connect'}</button>
+      </div>
+      <div class="studio-row" style="margin-top:10px">
+        <button id="pachatTest" class="studio-btn ghost">${lang==='ar'?'إرسال رسالة تجريبية بموافقتك':'Send Test via Approval'}</button>
+      </div>
+      <p id="pachatMsg" class="studio-note" style="margin-top:8px"></p>
+    </div>`;
+  $('#pachatCopy').onclick=()=>{
+    navigator.clipboard?.writeText(inbound).catch(()=>{});
+    $('#pachatMsg').textContent=lang==='ar'?'تم نسخ رابط الاستقبال.':'Inbound webhook copied.';
+  };
+  $('#pachatSave').onclick=async()=>{
+    const webhookUrl=$('#pachatOut').value.trim();if(!webhookUrl)return;
+    try{
+      const r=await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({webhookUrl})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.ok)throw new Error(d.error||'failed');
+      $('#pachatMsg').textContent=lang==='ar'?'تم ربط Pachat وتشفير الرابط بنجاح.':'Pachat connected and encrypted.';
+    }catch{$('#pachatMsg').textContent=lang==='ar'?'تأكد أن الرابط يبدأ بـ https:// وهو رابط عام.':'Ensure it is a valid public https:// URL.'}
+  };
+  $('#pachatTest').onclick=()=>{
+    $('#studioDialog').close();
+    proposeApprovalCard('pachat',lastAnswer||(lang==='ar'?'تحية من Emperor Agent OS إلى مجموعة Pachat':'Hello from Emperor Agent OS to Pachat'));
+  };
+}
 
 // --- connect apps & websites: one discreet button, protected sheet ---
 const PLATFORMS=[

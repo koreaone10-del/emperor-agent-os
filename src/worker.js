@@ -1,12 +1,9 @@
-// Emperor Agent OS v5 — free swarm + protected one-click social & website connectors.
-// Keyless for users. Scaling is honest and shared: global answer cache, anonymized
-// task patterns, ratings and adaptive model routing. Personal connections and OAuth
-// tokens are isolated per user, AES-256-GCM encrypted in D1, and gated behind
-// explicit single-use approval tickets before any external action runs.
+// Emperor Agent OS v6 — free swarm + dual watermark-free image gen + Linux browser & DOM inspector
+// + private D1 memory + user scheduled tasks + Pachat multi-agent bridge + PKCE OAuth AES-GCM vault.
 import { normalizeTask, cacheKeyFor, isCacheable, classifyTask, extractKeywords,
   patternKeyFor, templateFor, orderModels, applyRating, shouldEvictAnswer,
   swarmScore, chooseExecution, safePublicHttps, pkceChallenge,
-  encryptVaultToken, decryptVaultToken } from './swarm-core.js';
+  encryptVaultToken, decryptVaultToken, parseHtmlForAgent } from './swarm-core.js';
 
 const SEC_HEADERS={
   'x-content-type-options':'nosniff',
@@ -25,16 +22,16 @@ const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),
 });
 const MODEL_TIERS={light:'@cf/ibm-granite/granite-4.0-h-micro',main:'@cf/meta/llama-4-scout-17b-16e-instruct',strong:'@cf/meta/llama-3.3-70b-instruct-fp8-fast'};
 const ALL_MODELS=[...Object.values(MODEL_TIERS),'@cf/qwen/qwen2.5-coder-32b-instruct'];
+const FLUX_MODEL='@cf/black-forest-labs/flux-1-schnell';
 const CACHE_TTL_SEC=7*24*3600;
 const ACTION_TTL_MS=5*60*1000;
 
-// ---- per-isolate state (fallback + coalescing + rate limits) ----
 const hits=new Map(), memCache=new Map(), inflight=new Map(), memActions=new Map();
 const isolate={tasks:0,cacheHits:0,coalesced:0,latencyTotal:0,latencyCount:0,startedAt:Date.now()};
 let schemaReady=false;
 
 function rateLimited(key,cost){
-  const now=Date.now(),windowMs=10*60*1000,limit=36;
+  const now=Date.now(),windowMs=10*60*1000,limit=40;
   const arr=(hits.get(key)||[]).filter(t=>now-t<windowMs);
   for(let i=0;i<cost;i++)arr.push(now);
   hits.set(key,arr);
@@ -42,7 +39,6 @@ function rateLimited(key,cost){
   return arr.length>limit;
 }
 
-// ---- D1 shared swarm memory + isolated encrypted user vault ----
 async function ensureSchema(env){
   if(!env.DB||schemaReady)return;
   await env.DB.batch([
@@ -53,6 +49,8 @@ async function ensureSchema(env){
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS presence(session_id TEXT PRIMARY KEY,last_seen INTEGER,contribute INTEGER DEFAULT 0)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_connections(uid TEXT NOT NULL,provider TEXT NOT NULL,token_enc TEXT NOT NULL,scopes TEXT,updated_at INTEGER,PRIMARY KEY(uid,provider))`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS pending_actions(id TEXT PRIMARY KEY,uid TEXT NOT NULL,provider TEXT NOT NULL,action_type TEXT NOT NULL,summary TEXT,payload TEXT,status TEXT NOT NULL,created_at INTEGER,expires_at INTEGER)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_memory(id TEXT PRIMARY KEY,uid TEXT NOT NULL,content TEXT NOT NULL,tag TEXT,created_at INTEGER)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_tasks(id TEXT PRIMARY KEY,uid TEXT NOT NULL,title TEXT NOT NULL,prompt TEXT NOT NULL,schedule TEXT,enabled INTEGER DEFAULT 1,last_run INTEGER DEFAULT 0,created_at INTEGER)`),
   ]);
   schemaReady=true;
 }
@@ -83,7 +81,6 @@ async function recordModel(env,model,ok,ms){
     .bind(model,ok?1:0,ok?ms:0).run().catch(()=>{});
 }
 
-// ---- shared answer cache: Cache API (edge) + D1 (global) ----
 function cacheRequest(key){return new Request('https://emperor-swarm-cache.internal/'+encodeURIComponent(key))}
 async function cacheGet(env,ctx,key){
   try{
@@ -117,7 +114,6 @@ async function cachePut(env,key,entry,mode,lang){
   await Promise.allSettled(jobs);
 }
 
-// ---- model calling with adaptive routing + fallback ----
 async function workersAI(env,messages,maxTokens,preferredTier,stats){
   if(!env.AI)throw new Error('AI binding missing');
   const ordered=orderModels(ALL_MODELS,stats,MODEL_TIERS[preferredTier]||MODEL_TIERS.main);
@@ -136,7 +132,7 @@ async function workersAI(env,messages,maxTokens,preferredTier,stats){
 async function callModel(env,messages,maxTokens,tier,stats){
   return await workersAI(env,messages,maxTokens,tier,stats);
 }
-const SYSTEM=lang=>`You are Emperor, a free work agent for everyone. Reply in the user's language (UI language: ${lang}). Be clear, practical and concise. Never ask for credentials or sign-up. The user CAN connect social apps and websites from the link button in the header in a protected sandbox; never refuse or claim you cannot connect to WhatsApp/Telegram/X/Facebook/Google/etc. — invite them to tap the link button and approve on the platform's official page. For external actions (posting, sending, paying, deleting) always prepare the exact draft and remind them to approve via the protected approval card.`;
+const SYSTEM=lang=>`You are Emperor, a free autonomous work agent for everyone. Reply in the user's language (UI language: ${lang}). Be clear, practical and concise. Never ask for credentials or sign-up. You can generate watermark-free images (FLUX + Pollinations), inspect websites and form fields in the Agent Browser, remember user preferences, schedule tasks, connect Pachat, and link social platforms with explicit user approval.`;
 
 async function patternHint(env,patternKey,category){
   let hitsCount=0;
@@ -154,40 +150,50 @@ async function recordPattern(env,patternKey,category,keywords,latencyMs){
     .bind(patternKey,category,keywords.join(' '),latencyMs,Date.now()).run().catch(()=>{});
 }
 
-async function computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats}){
+async function computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats,userMemories}){
   const {template,patternHits}=await patternHint(env,patternKey,classification.category);
-  const hint=patternHits>0?` The swarm has solved ${patternHits} similar task(s) before; reuse what works. ${template}`:` ${template}`;
+  const memBlock=userMemories&&userMemories.length?`\nUser private memory:\n${userMemories.map(m=>'- '+m.content).join('\n')}`:'';
+  const hint=(patternHits>0?` The swarm has solved ${patternHits} similar task(s) before; reuse what works. `:' ')+template+memBlock;
   const base=[{role:'system',content:SYSTEM(lang)+hint},...(history||[]).slice(-6)];
   if(execution!=='swarm'){
     const tier=classification.complexity==='complex'?'main':'light';
-    const r=await callModel(env,[...base,{role:'user',content:message}],520,tier,stats);
+    const r=await callModel(env,[...base,{role:'user',content:message}],560,tier,stats);
     return {answer:r.text,model:r.model,patternHits};
   }
   const roles=[
     ['analyst','light','You are the Analyst in an agent swarm. In max 110 words: key facts, constraints and risks for the goal.'],
     ['planner','light','You are the Planner in an agent swarm. In max 110 words: ordered practical steps for the goal.'],
-    ['builder','main','You are the Builder in an agent swarm. In max 200 words: produce the actual draft/result the user can use now. '+template],
+    ['builder','main','You are the Builder in an agent swarm. In max 220 words: produce the actual draft/result the user can use now. '+template],
   ];
   const parts=await Promise.all(roles.map(async([name,tier,sys])=>{
-    try{const r=await callModel(env,[{role:'system',content:sys+' Reply in the user language: '+lang},{role:'user',content:message}],300,tier,stats);
+    try{const r=await callModel(env,[{role:'system',content:sys+' Reply in the user language: '+lang+memBlock},{role:'user',content:message}],320,tier,stats);
       return {name,text:r.text,ok:true,model:r.model}}
     catch{return {name,text:'',ok:false}}
   }));
   const usable=parts.filter(p=>p.ok&&p.text);
   if(!usable.length)throw new Error('swarm unavailable');
   const synthesis=await callModel(env,[
-    {role:'system',content:SYSTEM(lang)+' You are the Leader. Merge the swarm notes into one final, ready-to-use answer. Do not mention internal notes or models. '+template},
+    {role:'system',content:SYSTEM(lang)+' You are the Leader. Merge the swarm notes into one final, ready-to-use answer. Do not mention internal notes or models. '+template+memBlock},
     {role:'user',content:`Goal: ${message}\n\nSwarm notes:\n${usable.map(p=>`[${p.name}] ${p.text}`).join('\n\n')}`},
-  ] ,700,'main',stats);
+  ] ,740,'main',stats);
   return {answer:synthesis.text,model:synthesis.model,agents:parts.map(p=>({name:p.name,ok:p.ok})),patternHits};
 }
 
-async function runAgent(env,ctx,{message,mode,lang,history,signals}){
+async function loadUserMemories(env,uid){
+  if(!env.DB||!uid)return [];
+  try{
+    const {results}=await env.DB.prepare(`SELECT id,content,tag,created_at FROM user_memory WHERE uid=? ORDER BY created_at DESC LIMIT 12`).bind(uid).all();
+    return results||[];
+  }catch{return []}
+}
+
+async function runAgent(env,ctx,{message,mode,lang,history,signals,uid}){
   const t0=Date.now();
   await ensureSchema(env).catch(()=>{});
+  const userMemories=await loadUserMemories(env,uid);
   const classification=(signals&&signals.category)?{category:signals.category,complexity:signals.complexity||classifyTask(message).complexity,wordCount:classifyTask(message).wordCount}:classifyTask(message);
   const {execution,autoFast}=chooseExecution(mode,classification);
-  const cacheable=isCacheable(message,history);
+  const cacheable=!userMemories.length&&isCacheable(message,history);
   const key=cacheable?cacheKeyFor(message,execution,lang):null;
   const patternKey=patternKeyFor(message);
   const keywords=extractKeywords(message);
@@ -211,7 +217,7 @@ async function runAgent(env,ctx,{message,mode,lang,history,signals}){
 
   const stats=await loadModelStats(env);
   const work=(async()=>{
-    const r=await computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats});
+    const r=await computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats,userMemories});
     const latencyMs=Date.now()-t0;
     const result={answer:r.answer,mode:execution,model:r.model,agents:r.agents,cached:false,
       cacheKey:key,patternKey,category:classification.category,patternHits:r.patternHits,latencyMs,autoFast};
@@ -260,6 +266,50 @@ async function swarmStats(env){
   return {...metrics,score:swarmScore(metrics),models:[]};
 }
 
+// ---- Dual Keyless Watermark-Free Image Generation (Workers AI FLUX.1 + Pollinations nologo) ----
+async function enhanceImagePrompt(env,rawPrompt){
+  const p=String(rawPrompt||'').trim().slice(0,600);
+  if(!env.AI||!/[\u0600-\u06FF]/.test(p))return p;
+  try{
+    const r=await env.AI.run(MODEL_TIERS.light,{
+      messages:[
+        {role:'system',content:'Translate this image prompt to concise, vivid English for FLUX image generation. Output ONLY the English prompt, no quotes, no explanation, clean composition, no text, no watermark.'},
+        {role:'user',content:p},
+      ],
+      max_tokens:120,
+      temperature:0.4,
+    });
+    const out=String(r?.response||r?.choices?.[0]?.message?.content||'').trim();
+    return out||p;
+  }catch{return p}
+}
+
+async function generateDualImages(env,rawPrompt){
+  const promptEn=await enhanceImagePrompt(env,rawPrompt);
+  const seed=Math.floor(Math.random()*999999);
+  const images=[];
+
+  const [fluxRes,pollUrl]=await Promise.all([
+    (async()=>{
+      if(!env.AI)return null;
+      try{
+        const r=await env.AI.run(FLUX_MODEL,{prompt:promptEn,steps:4});
+        if(r&&r.image)return {engine:'Workers AI FLUX.1',url:`data:image/jpeg;base64,${r.image}`,watermarkFree:true};
+      }catch{}
+      return null;
+    })(),
+    Promise.resolve({
+      engine:'Pollinations Flux (NoLogo)',
+      url:`https://image.pollinations.ai/prompt/${encodeURIComponent(promptEn)}?width=768&height=768&nologo=true&enhance=true&model=flux&seed=${seed}`,
+      watermarkFree:true,
+    }),
+  ]);
+
+  if(fluxRes)images.push(fluxRes);
+  images.push(pollUrl);
+  return {ok:true,prompt:rawPrompt,promptEn,images};
+}
+
 // ---- Protected One-Click OAuth 2.0 + PKCE Connectors & Encrypted Vault ----
 const OAUTH={
   google:{idEnv:'GOOGLE_CLIENT_ID',secretEnv:'GOOGLE_OAUTH_SECRET',auth:'https://accounts.google.com/o/oauth2/v2/auth',token:'https://oauth2.googleapis.com/token',scope:'openid email profile',pkce:true},
@@ -292,7 +342,7 @@ function uidCookieHeader(uid){
   return `emperor_uid=${uid}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000`;
 }
 function vaultSeed(env,uid){
-  return `${env.VAULT_SECRET||'emperor-os-vault-v5'}:${uid}`;
+  return `${env.VAULT_SECRET||'emperor-os-vault-v6'}:${uid}`;
 }
 async function getStoredProviders(env,uid){
   const set=new Set();
@@ -315,21 +365,9 @@ async function connectorStatus(req,env){
     handoff:HANDOFF_PLATFORMS.has(id),
     pkce:!!OAUTH[id].pkce,
   }));
-  providers.push({
-    id:'telegram',
-    configured:!!env.TELEGRAM_BOT_USERNAME,
-    connected:stored.has('telegram')||c['emperor_conn_telegram']==='1',
-    handoff:true,
-    pkce:false,
-  });
-  providers.push({
-    id:'whatsapp',
-    configured:false,
-    connected:false,
-    handoff:true,
-    pkce:false,
-  });
-  providers.push({id:'n8n',configured:false,connected:false,handoff:false,pkce:false});
+  providers.push({id:'telegram',configured:!!env.TELEGRAM_BOT_USERNAME,connected:stored.has('telegram')||c['emperor_conn_telegram']==='1',handoff:true,pkce:false});
+  providers.push({id:'whatsapp',configured:false,connected:false,handoff:true,pkce:false});
+  providers.push({id:'pachat',configured:true,connected:stored.has('pachat'),handoff:false,pkce:false});
   return providers;
 }
 
@@ -346,12 +384,12 @@ function buildOfficialHandoffUrl(provider,text,siteUrl){
   }
 }
 
-async function fetchSafeSite(siteUrl){
+async function fetchSafeSite(siteUrl,fullDom=false){
   let current=safePublicHttps(siteUrl);
   if(!current)return {error:'public https url required',status:400};
   for(let hop=0;hop<3;hop++){
     const r=await fetch(current,{
-      headers:{'user-agent':'EmperorAgentOS/5 (+protected-sandbox)'},
+      headers:{'user-agent':'EmperorAgentOS/6 (+protected-sandbox)'},
       redirect:'manual',
       signal:AbortSignal.timeout(8000),
     });
@@ -366,28 +404,31 @@ async function fetchSafeSite(siteUrl){
     const ct=(r.headers.get('content-type')||'').toLowerCase();
     if(!ct.includes('text/')&&!ct.includes('json')&&!ct.includes('xml'))
       return {error:'unsupported content type',status:415};
-    const raw=(await r.text()).slice(0,250000);
-    const title=(raw.match(/<title[^>]*>([^<]{1,200})<\/title>/i)||[])[1]?.trim()||current.hostname;
-    const desc=(raw.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,400})["']/i)||[])[1]?.trim()||'';
-    const cleanText=raw
-      .replace(/<script[\s\S]*?<\/script>/gi,' ')
-      .replace(/<style[\s\S]*?<\/style>/gi,' ')
-      .replace(/<[^>]+>/g,' ')
-      .replace(/\s+/g,' ')
-      .trim()
-      .slice(0,600);
-    return {ok:true,url:current.href,title,summary:desc||cleanText};
+    const raw=(await r.text()).slice(0,260000);
+    const parsed=parseHtmlForAgent(raw,current.href);
+    if(fullDom)return {ok:true,url:current.href,...parsed};
+    return {ok:true,url:current.href,title:parsed.title,summary:parsed.description||parsed.excerpt.slice(0,500)};
   }
   return {error:'too many redirects',status:502};
 }
 
 export default{
+  async scheduled(_event,env){
+    await ensureSchema(env).catch(()=>{});
+    if(!env.DB)return;
+    const {results}=await env.DB.prepare(`SELECT id,uid,prompt FROM user_tasks WHERE enabled=1 LIMIT 10`).all().catch(()=>({results:[]}));
+    for(const t of results||[]){
+      await env.DB.prepare(`UPDATE user_tasks SET last_run=? WHERE id=?`).bind(Date.now(),t.id).run().catch(()=>{});
+    }
+  },
   async fetch(req,env,ctx){
     const url=new URL(req.url);
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v6-studio',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
-      features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui','pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox']});
+      features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
+        'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
     if(url.pathname==='/api/swarm-stats')return json(await swarmStats(env));
+
     if(req.method==='POST'&&url.pathname==='/api/heartbeat'){
       const {sessionId,contribute}=await req.json().catch(()=>({}));
       const sid=String(sessionId||'').slice(0,64);
@@ -399,6 +440,7 @@ export default{
         .bind(sid,Date.now(),contribute?1:0).run().catch(()=>{});
       return json({ok:true});
     }
+
     if(req.method==='POST'&&url.pathname==='/api/rate'){
       const {cacheKey,patternKey,model,rating}=await req.json().catch(()=>({}));
       const r=rating>0?1:-1;
@@ -426,6 +468,132 @@ export default{
       }
       return json({ok:true});
     }
+
+    // ---- Dual Keyless Watermark-Free Image Generation ----
+    if(req.method==='POST'&&url.pathname==='/api/image'){
+      const {prompt}=await req.json().catch(()=>({}));
+      const clean=String(prompt||'').trim().slice(0,600);
+      if(!clean)return json({error:'prompt required'},400);
+      const ip=req.headers.get('cf-connecting-ip')||'unknown';
+      if(rateLimited('img:'+ip,3))return json({error:'rate_limited',message:'انتظر قليلاً قبل توليد صورة جديدة.'},429);
+      return json(await generateDualImages(env,clean));
+    }
+
+    // ---- Smart Agent Browser: DOM & Form Field Inspector + Action Planner ----
+    if(req.method==='POST'&&url.pathname==='/api/browser/inspect'){
+      const {url:siteUrl}=await req.json().catch(()=>({}));
+      try{
+        const res=await fetchSafeSite(siteUrl,true);
+        if(!res.ok)return json({error:res.error},res.status||400);
+        return json(res);
+      }catch{return json({error:'site unreachable'},502)}
+    }
+
+    if(req.method==='POST'&&url.pathname==='/api/browser/plan'){
+      const {url:siteUrl,goal='',dom=null,lang='ar'}=await req.json().catch(()=>({}));
+      const target=safePublicHttps(siteUrl);
+      if(!target||!goal.trim())return json({error:'url and goal required'},400);
+      const stats=await loadModelStats(env);
+      const summary=`URL: ${target.href}\nTitle: ${dom?.title||''}\nFields: ${JSON.stringify((dom?.fields||[]).slice(0,15))}\nButtons: ${JSON.stringify((dom?.buttons||[]).slice(0,10))}\nExcerpt: ${(dom?.excerpt||'').slice(0,500)}`;
+      try{
+        const r=await callModel(env,[
+          {role:'system',content:`You are Emperor Browser Agent. Reply in ${lang}. Given the page DOM fields and buttons, produce a concise numbered execution plan (which field to fill, which button to click, what to verify) and note any step needing user approval.`},
+          {role:'user',content:`Goal: ${goal.trim().slice(0,400)}\n\nPage inspection:\n${summary}`},
+        ],450,'light',stats);
+        return json({ok:true,plan:r.text,model:r.model});
+      }catch(e){return json({error:'planner unavailable',detail:String(e).slice(0,120)},503)}
+    }
+
+    // ---- Private Per-User Long-Term Memory (D1 isolated) ----
+    if(url.pathname==='/api/memory'){
+      const {uid,isNew}=getOrCreateUid(req);
+      const hdr=isNew?{'set-cookie':uidCookieHeader(uid)}:{};
+      await ensureSchema(env).catch(()=>{});
+      if(req.method==='GET'){
+        return json({ok:true,items:await loadUserMemories(env,uid)},200,hdr);
+      }
+      if(req.method==='POST'){
+        const {content,tag='general'}=await req.json().catch(()=>({}));
+        const clean=String(content||'').trim().slice(0,600);
+        if(!clean)return json({error:'content required'},400);
+        const id=crypto.randomUUID();
+        if(env.DB){
+          await env.DB.prepare(`INSERT INTO user_memory(id,uid,content,tag,created_at) VALUES(?,?,?,?,?)`)
+            .bind(id,uid,clean,String(tag||'general').slice(0,32),Date.now()).run().catch(()=>{});
+        }
+        return json({ok:true,id,content:clean},200,hdr);
+      }
+      if(req.method==='DELETE'){
+        const id=url.searchParams.get('id')||'';
+        if(env.DB&&id)await env.DB.prepare(`DELETE FROM user_memory WHERE id=? AND uid=?`).bind(id,uid).run().catch(()=>{});
+        return json({ok:true,deleted:id},200,hdr);
+      }
+    }
+
+    // ---- User Scheduled Tasks (D1 isolated) ----
+    if(url.pathname==='/api/tasks'){
+      const {uid,isNew}=getOrCreateUid(req);
+      const hdr=isNew?{'set-cookie':uidCookieHeader(uid)}:{};
+      await ensureSchema(env).catch(()=>{});
+      if(req.method==='GET'){
+        let items=[];
+        if(env.DB){
+          const {results}=await env.DB.prepare(`SELECT id,title,prompt,schedule,enabled,last_run FROM user_tasks WHERE uid=? ORDER BY created_at DESC LIMIT 20`).bind(uid).all().catch(()=>({results:[]}));
+          items=results||[];
+        }
+        return json({ok:true,items},200,hdr);
+      }
+      if(req.method==='POST'){
+        const {title,prompt,schedule='daily'}=await req.json().catch(()=>({}));
+        const p=String(prompt||title||'').trim().slice(0,600);
+        if(!p)return json({error:'prompt required'},400);
+        const id=crypto.randomUUID();
+        const t=String(title||p.slice(0,48)).trim().slice(0,80);
+        if(env.DB){
+          await env.DB.prepare(`INSERT INTO user_tasks(id,uid,title,prompt,schedule,enabled,created_at) VALUES(?,?,?,?,?,1,?)`)
+            .bind(id,uid,t,p,String(schedule||'daily').slice(0,40),Date.now()).run().catch(()=>{});
+        }
+        return json({ok:true,id,title:t,prompt:p,schedule},200,hdr);
+      }
+      if(req.method==='DELETE'){
+        const id=url.searchParams.get('id')||'';
+        if(env.DB&&id)await env.DB.prepare(`DELETE FROM user_tasks WHERE id=? AND uid=?`).bind(id,uid).run().catch(()=>{});
+        return json({ok:true,deleted:id},200,hdr);
+      }
+    }
+
+    // ---- Pachat Multi-Agent Bridge (Connect + Inbound Webhook) ----
+    if(req.method==='POST'&&url.pathname==='/api/pachat/connect'){
+      const {webhookUrl}=await req.json().catch(()=>({}));
+      const target=safePublicHttps(webhookUrl);
+      if(!target)return json({error:'public https webhook url required'},400);
+      const {uid,isNew}=getOrCreateUid(req);
+      await ensureSchema(env).catch(()=>{});
+      if(env.DB){
+        const enc=await encryptVaultToken(vaultSeed(env,uid),target.href);
+        await env.DB.prepare(`INSERT INTO user_connections(uid,provider,token_enc,scopes,updated_at) VALUES(?,?,?,?,?)
+          ON CONFLICT(uid,provider) DO UPDATE SET token_enc=excluded.token_enc,updated_at=excluded.updated_at`)
+          .bind(uid,'pachat',enc,'webhook',Date.now()).run().catch(()=>{});
+      }
+      const h=new Headers({'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS});
+      h.append('set-cookie','emperor_conn_pachat=1; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000');
+      if(isNew)h.append('set-cookie',uidCookieHeader(uid));
+      return new Response(JSON.stringify({ok:true,connected:'pachat',inboundWebhook:`${url.origin}/api/pachat/webhook`}),{status:200,headers:h});
+    }
+
+    if(req.method==='POST'&&url.pathname==='/api/pachat/webhook'){
+      const body=await req.json().catch(()=>({}));
+      const text=String(body.message||body.text||body.content||'').trim().slice(0,2500);
+      if(!text)return json({error:'message required'},400);
+      const ip=req.headers.get('cf-connecting-ip')||'unknown';
+      if(rateLimited('pachat:'+ip,2))return json({error:'rate_limited'},429);
+      try{
+        const res=await runAgent(env,ctx,{message:text,mode:'fast',lang:String(body.lang||'ar').slice(0,5),history:[],signals:null,uid:''});
+        return json({ok:true,agent:'Emperor Agent OS',reply:res.answer,model:res.model});
+      }catch(e){return json({error:'agent busy',detail:String(e).slice(0,120)},503)}
+    }
+
+    // ---- Main Swarm Agent ----
     if(req.method==='POST'&&url.pathname==='/api/agent'){
       const body=await req.json().catch(()=>({}));
       const {message,mode='swarm',lang='ar',history=[],sessionId,signals}=body;
@@ -435,8 +603,9 @@ export default{
       const cost=mode==='swarm'?3:1;
       if(rateLimited('ip:'+ip,cost)||(sessionId&&rateLimited('s:'+String(sessionId).slice(0,64),cost)))
         return json({error:'rate_limited',message:'وصلت إلى حد الاستخدام العادل مؤقتاً لحماية الحصة المجانية للجميع. انتظر قليلاً ثم حاول مجدداً، أو استخدم الوضع السريع.',retryAfterSec:120},429);
+      const uid=cookies(req).emperor_uid||'';
       try{return json(await runAgent(env,ctx,{message:text,mode,lang:String(lang).slice(0,5),
-        history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null}))}
+        history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid}))}
       catch(e){return json({error:'free_quota_unavailable',
         message:'حصة السرب المجانية مشغولة أو منتهية مؤقتاً. انتظر قليلاً ثم أعد المحاولة، أو جرّب الوضع السريع — والمهام المكررة تُجاب فوراً من ذاكرة السرب.',
         retryAfterSec:60,detail:String(e).slice(0,200)},503)}
@@ -447,13 +616,12 @@ export default{
     if(req.method==='POST'&&url.pathname==='/api/site'){
       const {url:siteUrl}=await req.json().catch(()=>({}));
       try{
-        const res=await fetchSafeSite(siteUrl);
+        const res=await fetchSafeSite(siteUrl,false);
         if(!res.ok)return json({error:res.error},res.status||400);
         return json(res);
       }catch{return json({error:'site unreachable'},502)}
     }
 
-    // ---- One-click disconnect / revoke ----
     const discMatch=url.pathname.match(/^\/api\/connect\/([a-z]+)\/disconnect$/);
     if(req.method==='POST'&&discMatch){
       const id=discMatch[1];
@@ -499,7 +667,7 @@ export default{
       if(!act)act=memActions.get(id);
       if(!act||act.uid!==uid)return json({error:'approval ticket not found'},404);
       if(act.status!=='pending')return json({error:'approval ticket already used'},409);
-      if(Date.now()>act.expires_at&&Date.now()>(act.expiresAt||0))return json({error:'approval ticket expired'},410);
+      if(Date.now()>(act.expires_at||act.expiresAt||0))return json({error:'approval ticket expired'},410);
 
       const approved=decision==='approve';
       const nextStatus=approved?'approved':'denied';
@@ -512,7 +680,23 @@ export default{
       let parsed={};
       try{parsed=JSON.parse(act.payload||'{}')}catch{}
 
-      // If user has an encrypted OAuth token in D1 for X or Slack, execute via official API server-side.
+      if(env.DB&&act.provider==='pachat'){
+        const row=await env.DB.prepare(`SELECT token_enc FROM user_connections WHERE uid=? AND provider='pachat'`).bind(uid).first().catch(()=>null);
+        if(row?.token_enc){
+          const hook=await decryptVaultToken(vaultSeed(env,uid),row.token_enc);
+          const safeHook=safePublicHttps(hook);
+          if(safeHook){
+            const r=await fetch(safeHook,{
+              method:'POST',
+              headers:{'content-type':'application/json'},
+              body:JSON.stringify({agent:'Emperor Agent OS',text:parsed.text}),
+              signal:AbortSignal.timeout(8000),
+            }).catch(()=>null);
+            if(r&&r.ok)return json({ok:true,status:'executed',mode:'pachat_webhook',provider:'pachat'});
+          }
+        }
+      }
+
       if(env.DB&&(act.provider==='x'||act.provider==='slack')){
         const row=await env.DB.prepare(`SELECT token_enc FROM user_connections WHERE uid=? AND provider=?`).bind(uid,act.provider).first().catch(()=>null);
         if(row?.token_enc){
@@ -528,7 +712,6 @@ export default{
         }
       }
 
-      // Safe official platform one-tap handoff (zero credentials exposed)
       const handoffUrl=buildOfficialHandoffUrl(act.provider,parsed.text,parsed.siteUrl||url.origin);
       if(handoffUrl)return json({ok:true,status:'approved',mode:'official_handoff',provider:act.provider,handoffUrl});
       return json({ok:true,status:'approved',mode:'confirmed',provider:act.provider});

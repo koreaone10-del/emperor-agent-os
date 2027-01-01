@@ -1,4 +1,4 @@
-// Emperor Agent OS v5 — pure swarm-scaling & protected connector logic (no I/O, unit-tested).
+// Emperor Agent OS v6 — pure swarm-scaling, protected connector, and browser-DOM logic (unit-tested).
 // The honest scaling model: more users -> more shared cache hits, more
 // anonymized task patterns, better model routing stats and ratings.
 // No personal data is ever part of a cache key, pattern, or statistic.
@@ -7,9 +7,9 @@ export function normalizeTask(text) {
   return String(text || '')
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[\u064B-\u065F\u0670]/g, '') // Arabic diacritics (tashkeel)
+    .replace(/[\u064B-\u065F\u0670]/g, '')
     .replace(/[ً-ٰٟ]/g, '')
-    .replace(/[\u0300-\u036f]/g, '') // latin combining marks
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -17,7 +17,6 @@ export function normalizeTask(text) {
 }
 
 export function hashString(str) {
-  // FNV-1a 64-bit-ish (two 32-bit lanes) — stable across isolates.
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < str.length; i++) {
     const c = str.charCodeAt(i);
@@ -33,13 +32,13 @@ export function cacheKeyFor(task, mode, lang) {
 }
 
 const PERSONAL_PATTERNS = [
-  /[\w.+-]+@[\w-]+\.[\w.]+/, // email
-  /(\+?\d[\s-]?){8,}\d/, // phone / long digit runs
+  /[\w.+-]+@[\w-]+\.[\w.]+/,
+  /(\+?\d[\s-]?){8,}\d/,
   /\b(password|passwd|secret|token|api[- ]?key|otp|pin code)\b/i,
   /(كلمة المرور|كلمه المرور|حسابي|بريدي|رقمي|رقم هاتفي|عنواني|اسمي هو|بياناتي)/,
   /\b(my (name|email|phone|address|account|password|card|salary|age) is)\b/i,
   /(https?:\/\/\S*(token|key|auth|session)=\S+)/i,
-  /\b\d{13,19}\b/, // card-like
+  /\b\d{13,19}\b/,
 ];
 const ACTION_PATTERNS = [
   /\b(post|publish|send|delete|pay|buy|book|upload|tweet|email|message)\b.*\b(to|on|for me)\b/i,
@@ -50,7 +49,7 @@ export function isPersonalTask(text) {
   return PERSONAL_PATTERNS.some(r => r.test(t)) || ACTION_PATTERNS.some(r => r.test(t));
 }
 export function isCacheable(text, history) {
-  if (history && history.length) return false; // context-dependent answers are not shared
+  if (history && history.length) return false;
   const t = String(text || '').trim();
   if (t.length < 8 || t.length > 600) return false;
   return !isPersonalTask(t);
@@ -105,12 +104,11 @@ export const PATTERN_TEMPLATES = {
 };
 export function templateFor(category) { return PATTERN_TEMPLATES[category] || PATTERN_TEMPLATES.general; }
 
-// Adaptive routing: score a model from observed success, latency and ratings.
 export function modelScore(stat) {
-  if (!stat || !stat.calls) return 0.5; // unknown models start neutral
+  if (!stat || !stat.calls) return 0.5;
   const okRate = stat.ok / stat.calls;
   const avgMs = stat.totalMs / Math.max(1, stat.ok || 1);
-  const speed = 1 / (1 + avgMs / 4000); // 4s -> 0.5
+  const speed = 1 / (1 + avgMs / 4000);
   const rating = stat.ratingCount ? (stat.ratingSum / stat.ratingCount) * 0.5 + 0.5 : 0.5;
   return okRate * 0.55 + speed * 0.25 + rating * 0.20;
 }
@@ -142,7 +140,6 @@ export function shouldEvictAnswer(answer) {
   return !!answer && answer.ratingCount >= 3 && (answer.ratingSum / answer.ratingCount) <= -0.34;
 }
 
-// Transparent swarm strength 0-100 from real counters only.
 export function swarmScore(m) {
   const nodes = Math.min(1, Math.log10(1 + (m.activeNodes || 0)) / 2);
   const cache = Math.min(1, m.cacheHitRate || 0);
@@ -201,7 +198,7 @@ export async function pkceChallenge(verifier) {
 }
 
 async function deriveVaultKey(seed) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(seed || 'emperor-vault-v5')));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(seed || 'emperor-vault-v6')));
   return crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
@@ -243,4 +240,74 @@ export function detectExternalAction(text) {
     if (re.test(s)) return { provider, actionType: 'share_social' };
   }
   return null;
+}
+
+// ---- v6 Agentic Intents (Image Gen, Memory, Scheduled Tasks, Browser DOM Inspector) ----
+export function detectImageIntent(text) {
+  const s = String(text || '').trim();
+  const re = /^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|generate|create|draw|make)\s+(لي\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|an?\s+image|a\s+photo|picture|logo|poster)/i;
+  if (re.test(s) || /(توليد صورة|توليد صوره|ولد لي صورة|ارسم لي|image of|draw me)/i.test(s)) {
+    return s.replace(re, '').trim() || s;
+  }
+  return null;
+}
+
+export function detectMemoryIntent(text) {
+  const s = String(text || '').trim();
+  const m = s.match(/^(?:تذكر أنني|تذكر انني|تذكر أن|تذكر ان|احفظ في ذاكرتي|احفظ أن|احفظ ان|remember that|save to memory:?)\s+(.{4,500})/i);
+  return m ? m[1].trim() : null;
+}
+
+export function detectTaskIntent(text) {
+  const s = String(text || '').trim();
+  const m = s.match(/^(?:برمج مهمة|جدول مهمة|أضف مهمة|اضف مهمة|schedule task:?|create task:?)\s+(.{4,400})/i);
+  return m ? m[1].trim() : null;
+}
+
+export function parseHtmlForAgent(html, baseUrl) {
+  const raw = String(html || '').slice(0, 260000);
+  const title = (raw.match(/<title[^>]*>([\s\S]{1,200}?)<\/title>/i) || [])[1]?.replace(/\s+/g, ' ').trim() || baseUrl;
+  const desc = (raw.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,400})["']/i) || [])[1]?.trim() || '';
+
+  const fields = [];
+  const inputRe = /<(input|textarea|select)\b([^>]*)>/gi;
+  let m;
+  while ((m = inputRe.exec(raw)) && fields.length < 25) {
+    const tag = m[1].toLowerCase();
+    const attrs = m[2];
+    const type = (attrs.match(/\btype=["']([^"']+)["']/i) || [])[1] || (tag === 'input' ? 'text' : tag);
+    if (type === 'hidden') continue;
+    const name = (attrs.match(/\bname=["']([^"']+)["']/i) || [])[1] || '';
+    const id = (attrs.match(/\bid=["']([^"']+)["']/i) || [])[1] || '';
+    const placeholder = (attrs.match(/\bplaceholder=["']([^"']+)["']/i) || [])[1] || '';
+    const aria = (attrs.match(/\baria-label=["']([^"']+)["']/i) || [])[1] || '';
+    fields.push({ tag, type, name: name || id || 'field', label: placeholder || aria || name || id || type });
+  }
+
+  const buttons = [];
+  const btnRe = /<button\b[^>]*>([\s\S]{1,120}?)<\/button>/gi;
+  while ((m = btnRe.exec(raw)) && buttons.length < 15) {
+    const txt = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (txt) buttons.push(txt);
+  }
+
+  const links = [];
+  const linkRe = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]{1,120}?)<\/a>/gi;
+  while ((m = linkRe.exec(raw)) && links.length < 15) {
+    const txt = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    try {
+      const abs = new URL(m[1], baseUrl).href;
+      if (abs.startsWith('https://') && txt) links.push({ text: txt.slice(0, 80), href: abs });
+    } catch {}
+  }
+
+  const excerpt = raw
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1200);
+
+  return { title, description: desc, fields, buttons, links, excerpt };
 }
