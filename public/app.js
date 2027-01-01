@@ -249,39 +249,84 @@ async function loadAccount(){
 
 // --- Unified Settings Hub (Account/Gmail + Categorized Connecteurs + 1B Tokens Referral) ---
 let settingsTab='account';
+const BRAND_SVG={
+  whatsapp:'<svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 0 0 4.74 1.2h.01c5.46 0 9.91-4.45 9.91-9.91A9.88 9.88 0 0 0 12.04 2zm5.79 14.08c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.14.1-1.84-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.66 2.06 1.14 1.02 2.1 1.34 2.4 1.49.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.96.3.15.5.22.57.35.07.12.07.72-.17 1.4z"/></svg>',
+  telegram:'<svg viewBox="0 0 24 24"><path d="M21.94 4.21a1.1 1.1 0 0 0-1.18-.17L2.64 11.1a1.05 1.05 0 0 0 .06 1.98l4.53 1.5 1.74 5.38a.95.95 0 0 0 1.56.41l2.53-2.42 4.69 3.45a1.12 1.12 0 0 0 1.76-.66l3.01-15.42a1.1 1.1 0 0 0-.58-1.11zM9.2 14.35l8.8-5.6-6.98 6.95-.27 3.05-1.55-4.4z"/></svg>',
+  messenger:'<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.14 2 11.25c0 2.91 1.45 5.51 3.72 7.21V22l3.41-1.87c.91.25 1.87.39 2.87.39 5.52 0 10-4.14 10-9.27S17.52 2 12 2zm1.04 12.48-2.55-2.72-4.97 2.72 5.47-5.8 2.61 2.72 4.91-2.72-5.47 5.8z"/></svg>',
+  facebook:'<svg viewBox="0 0 24 24"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.33-.04-1.56-.14-2.86-.14-2.71 0-4.64 1.66-4.64 4.7v2.8H7v4h3V22h4v-8.5z"/></svg>',
+  instagram:'<svg viewBox="0 0 24 24"><path d="M7.8 2h8.4A5.8 5.8 0 0 1 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8A5.8 5.8 0 0 1 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2zm-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6zm9.65 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>',
+  threads:'<svg viewBox="0 0 24 24"><path d="M12.18 2C6.9 2 3 5.85 3 12s3.9 10 9.18 10c3.6 0 6.42-1.55 7.98-4.2l-1.85-1.1C17.1 18.7 14.95 19.8 12.18 19.8 8.15 19.8 5.2 16.75 5.2 12S8.15 4.2 12.18 4.2c3.55 0 6.2 2.35 6.42 5.75.1 1.6-.45 2.75-1.55 2.75-.75 0-1.2-.55-1.1-1.55l.35-3.65h-2.1l-.15 1.25c-.55-.85-1.45-1.35-2.55-1.35-2.25 0-3.95 1.9-3.95 4.55 0 2.6 1.6 4.45 3.85 4.45 1.25 0 2.3-.55 2.9-1.5.5 1 1.5 1.55 2.75 1.55 2.35 0 3.95-1.95 3.8-4.85C20.5 5.65 16.95 2 12.18 2zm-.55 12.4c-1.15 0-1.95-1.05-1.95-2.45 0-1.45.85-2.55 2-2.55 1.15 0 1.95 1.05 1.95 2.55 0 1.4-.8 2.45-2 2.45z"/></svg>',
+  x:'<svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.45-6.231zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77z"/></svg>',
+  youtube:'<svg viewBox="0 0 24 24"><path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.07 0 12 0 12s0 3.93.5 5.81a3.02 3.02 0 0 0 2.12 2.14c1.88.55 9.38.55 9.38.55s7.5 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.81zM9.6 15.5V8.5l6.2 3.5-6.2 3.5z"/></svg>',
+  tiktok:'<svg viewBox="0 0 24 24"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V8.9a6.33 6.33 0 0 0-.79-.05A6.34 6.34 0 0 0 3.15 15.2a6.34 6.34 0 0 0 10.86 4.43 6.28 6.28 0 0 0 1.81-4.43V8.54a8.24 8.24 0 0 0 4.77 1.52V6.69h-1z"/></svg>',
+  linkedin:'<svg viewBox="0 0 24 24"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>',
+  discord:'<svg viewBox="0 0 24 24"><path d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.27 18.27 0 0 0-5.48 0c-.17-.39-.41-.87-.62-1.25a.08.08 0 0 0-.08-.04A19.74 19.74 0 0 0 3.67 4.37a.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.22-2a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.9.08.08 0 0 1-.01-.13c.13-.09.25-.19.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.06 0a.07.07 0 0 1 .08.01c.12.1.24.2.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.65-1.87.9a.08.08 0 0 0-.04.11c.36.7.77 1.37 1.22 2a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6-3.03.08.08 0 0 0 .03-.06c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03zM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42z"/></svg>',
+  spotify:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.82-.87 7.09-.5 9.73 1.11.29.18.39.57.21.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.16a.78.78 0 0 1-.45-1.49c3.63-1.1 8.15-.57 11.23 1.32.37.23.48.71.26 1.07zm.11-2.83C14.69 8.95 9.37 8.78 6.29 9.71a.93.93 0 1 1-.54-1.78c3.53-1.07 9.4-.86 13.11 1.34a.93.93 0 0 1-.95 1.6z"/></svg>',
+  google:'<svg viewBox="0 0 24 24"><path d="M21.35 11.1h-9.18v2.73h5.26c-.23 1.24-.92 2.29-1.96 2.99v2.48h3.17c1.86-1.71 2.93-4.23 2.93-7.21 0-.69-.06-1.35-.22-1.99zM12.17 22c2.65 0 4.88-.88 6.51-2.38l-3.17-2.48c-.88.59-2 .94-3.34.94-2.57 0-4.74-1.73-5.52-4.07H3.38v2.56A9.99 9.99 0 0 0 12.17 22zM6.65 14.01a5.98 5.98 0 0 1 0-4.02V7.43H3.38a10 10 0 0 0 0 9.14l3.27-2.56zm5.52-8.09c1.44 0 2.74.5 3.76 1.47l2.82-2.82C17.04 2.99 14.82 2 12.17 2A9.99 9.99 0 0 0 3.38 7.43l3.27 2.56c.78-2.34 2.95-4.07 5.52-4.07z"/></svg>',
+  github:'<svg viewBox="0 0 24 24"><path d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2z"/></svg>',
+  cloudflare:'<svg viewBox="0 0 24 24"><path d="M16.5 17.5H6.1a3.6 3.6 0 0 1-.4-7.18A5.5 5.5 0 0 1 16.2 8.7a3.9 3.9 0 0 1 3.8 3.9c0 2.7-1.6 4.9-3.5 4.9z"/></svg>',
+  meta:'<svg viewBox="0 0 24 24"><path d="M6.9 6.5c-2.6 0-4.9 2.7-4.9 6.1 0 2.9 1.6 4.9 3.8 4.9 1.8 0 3.1-1.2 4.5-3.6l1.7-2.9 1.7 2.9c1.4 2.4 2.7 3.6 4.5 3.6 2.2 0 3.8-2 3.8-4.9 0-3.4-2.3-6.1-4.9-6.1-1.8 0-3.3 1.2-5.1 4-1.8-2.8-3.3-4-5.1-4zm0 2.2c1.1 0 2.2 1 3.6 3.3l-1.3 2.2c-1 1.7-1.9 2.4-2.9 2.4-1.1 0-2-1-2-2.7 0-2.2 1.3-5.2 2.6-5.2zm10.2 0c1.3 0 2.6 3 2.6 5.2 0 1.7-.9 2.7-2 2.7-1 0-1.9-.7-2.9-2.4l-1.3-2.2c1.4-2.3 2.5-3.3 3.6-3.3z"/></svg>',
+  slack:'<svg viewBox="0 0 24 24"><path d="M6 15a2 2 0 1 1-2-2h2v2zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5zM9 6a2 2 0 1 1 2-2v2H9zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5zm9 2a2 2 0 1 1 2 2h-2V9zm-1 0a2 2 0 1 1-4 0V4a2 2 0 1 1 4 0v5zm-2 9a2 2 0 1 1-2 2v-2h2zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5z"/></svg>',
+  notion:'<svg viewBox="0 0 24 24"><path d="M4.5 4.2 15.8 3c1.1-.1 1.5.2 2.2.7l2.5 1.8c.4.3.5.5.5.9v13.5c0 .9-.3 1.4-1.3 1.5l-13.2.8c-.8.1-1.2-.1-1.6-.6L3.2 19c-.4-.5-.6-.9-.6-1.5V5.7c0-.8.3-1.4 1.9-1.5zm3.3 4.3v9.2h1.9v-6.6l4.6 6.6h2.1V8.5h-1.9v6.2L10 8.5H7.8z"/></svg>',
+  pachat:'<svg viewBox="0 0 24 24"><path d="M12 2a9.5 9.5 0 0 0-9.5 9.5c0 2.3.8 4.4 2.2 6L3 22l4.8-1.4a9.4 9.4 0 0 0 4.2 1A9.5 9.5 0 1 0 12 2zm-3.2 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm6.4 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-6.1 4.6h5.8a3.2 3.2 0 0 1-5.8 0z"/></svg>'
+};
+
+const CONN_META={
+  pachat:{url:'https://pachat.ai',ph:'SYBA-8X35 أو رسالة الربط الكاملة من Pachat',hint:'الصق رسالة Pachat الكاملة (مثل: connect with pairing code SYBA-8X35) أو رمز الإقران أو رابط Webhook.'},
+  whatsapp:{url:'https://web.whatsapp.com',ph:'+213... أو رمز WhatsApp Cloud API',hint:'أدخل رقم واتساب الدولي للربط المباشر أو افتح WhatsApp Web داخل المتصفح.'},
+  telegram:{url:'https://web.telegram.org',ph:'Bot Token من @BotFather أو اسم المستخدم @user',hint:'أسهل ربط: أنشئ بوت من @BotFather والصق الـ Token هنا، أو افتح Telegram Web.'},
+  messenger:{url:'https://www.messenger.com',ph:'رابط الحساب أو رمز Page Token',hint:'الصق رابط حسابك أو افتح Messenger مباشرة لتسجيل الدخول.'},
+  facebook:{url:'https://www.facebook.com',ph:'رابط الصفحة أو Access Token',hint:'الصق رابط صفحتك أو افتح Facebook لتسجيل الدخول المباشر.'},
+  instagram:{url:'https://www.instagram.com',ph:'@username أو Access Token',hint:'أدخل اسم حسابك على Instagram أو افتحه لتسجيل الدخول.'},
+  threads:{url:'https://www.threads.net',ph:'@username على Threads',hint:'أدخل حساب Threads الخاص بك أو افتحه مباشرة.'},
+  x:{url:'https://x.com',ph:'@handle أو Bearer Token',hint:'أدخل حساب X (Twitter) أو رمز API أو افتحه لتسجيل الدخول.'},
+  youtube:{url:'https://www.youtube.com',ph:'رابط القناة أو YouTube API Key',hint:'الصق رابط قناتك على YouTube أو افتحه مباشرة.'},
+  tiktok:{url:'https://www.tiktok.com',ph:'@username على TikTok',hint:'أدخل اسم حسابك على TikTok أو افتحه مباشرة.'},
+  linkedin:{url:'https://www.linkedin.com',ph:'رابط ملفك على LinkedIn',hint:'الصق رابط ملفك المهني أو افتح LinkedIn مباشرة.'},
+  discord:{url:'https://discord.com/app',ph:'https://discord.com/api/webhooks/...',hint:'أسهل ربط: الصق رابط Discord Webhook للقناة أو افتح Discord.'},
+  spotify:{url:'https://open.spotify.com',ph:'رابط حسابك أو Playlist على Spotify',hint:'الصق رابط Spotify الخاص بك أو افتحه مباشرة.'},
+  google:{url:'https://mail.google.com',ph:'OAuth 2.0',hint:'ربط رسمي وآمن بحساب Gmail و Google.'},
+  github:{url:'https://github.com',ph:'ghp_... (Personal Access Token)',hint:'الصق رمز GitHub Token للوصول لمستودعاتك أو افتح GitHub.'},
+  cloudflare:{url:'https://dash.cloudflare.com',ph:'Cloudflare API Token',hint:'الصق رمز Cloudflare API لإدارة مشاريعك أو افتح لوحة التحكم.'},
+  meta:{url:'https://business.facebook.com',ph:'Meta Business System Token',hint:'الصق رمز Meta Business أو افتح مدير الأعمال.'},
+  slack:{url:'https://app.slack.com',ph:'https://hooks.slack.com/services/...',hint:'أسهل ربط: الصق رابط Slack Incoming Webhook.'},
+  notion:{url:'https://www.notion.so',ph:'ntn_... أو secret_...',hint:'الصق رمز Notion Internal Integration Secret.'}
+};
+
 const CONN_GROUPS=[
   {
     key:'social',
     ar:'التواصل الاجتماعي والترفيه',en:'Social & Media',fr:'Réseaux sociaux',es:'Redes sociales',
     items:[
-      ['whatsapp','WA','WhatsApp','#25D366'],
-      ['telegram','TG','Telegram','#2AABEE'],
-      ['messenger','MS','Messenger','#0084FF'],
-      ['facebook','f','Facebook','#1877F2'],
-      ['instagram','IG','Instagram','#E1306C'],
-      ['threads','@','Threads','#111111'],
-      ['x','X','X (Twitter)','#111111'],
-      ['youtube','YT','YouTube','#FF0000'],
-      ['tiktok','TT','TikTok','#111111'],
-      ['linkedin','in','LinkedIn','#0A66C2'],
-      ['discord','DC','Discord','#5865F2'],
-      ['spotify','SP','Spotify','#1DB954'],
+      ['whatsapp','WhatsApp','#25D366'],
+      ['telegram','Telegram','#2AABEE'],
+      ['messenger','Messenger','#0084FF'],
+      ['facebook','Facebook','#1877F2'],
+      ['instagram','Instagram','#E1306C'],
+      ['threads','Threads','#18181B'],
+      ['x','X (Twitter)','#18181B'],
+      ['youtube','YouTube','#FF0000'],
+      ['tiktok','TikTok','#18181B'],
+      ['linkedin','LinkedIn','#0A66C2'],
+      ['discord','Discord','#5865F2'],
+      ['spotify','Spotify','#1DB954'],
     ]
   },
   {
     key:'business',
     ar:'الأعمال والتطوير والوكلاء',en:'Business & Dev',fr:'Entreprise & Dev',es:'Empresa y Dev',
     items:[
-      ['google','G','Gmail & Google','#EA4335'],
-      ['github','GH','GitHub','#24292F'],
-      ['cloudflare','CF','Cloudflare','#F38020'],
-      ['meta','MB','Meta Business Manager','#0668E1'],
-      ['slack','SL','Slack','#4A154B'],
-      ['notion','N','Notion','#111111'],
-      ['pachat','PC','Pachat Agents','#D4AF37'],
+      ['pachat','Pachat','#D4AF37'],
+      ['google','Gmail & Google','#EA4335'],
+      ['github','GitHub','#24292F'],
+      ['cloudflare','Cloudflare','#F38020'],
+      ['meta','Meta Business','#0668E1'],
+      ['slack','Slack','#4A154B'],
+      ['notion','Notion','#18181B'],
     ]
   }
 ];
+
 
 async function openSettings(tab='account'){
   closeMenu();
@@ -358,46 +403,75 @@ async function renderConnectorsPane(){
   const pane=$('#setPane');
   let status={};
   try{const r=await fetch('/api/connectors');const d=await r.json();(d.providers||[]).forEach(p=>status[p.id]=p)}catch{}
-  pane.innerHTML=CONN_GROUPS.map(g=>`
+  pane.innerHTML=`<div id="connSetupHost"></div>`+CONN_GROUPS.map(g=>`
     <div class="conn-cat">${esc(g[lang]||g.ar)}</div>
-    <div class="conn-list">${g.items.map(([id,badge,name,bg])=>{
+    <div class="conn-list">${g.items.map(([id,name,bg])=>{
       const s=status[id]||{};
       const isConn=!!s.connected;
-      const actLabel=isConn?t().connected:(s.configured||s.handoff||id==='pachat'?t().tapLink:t().tapLink);
+      const actLabel=isConn?t().connected:t().tapLink;
       return `<div class="conn-row">
         <div class="conn-left">
-          <span class="conn-badge" style="background:${bg}">${esc(badge)}</span>
+          <span class="conn-badge" style="background:${bg}">${BRAND_SVG[id]||esc(name.slice(0,2))}</span>
           <span class="conn-name">${esc(name)}</span>
         </div>
-        <button type="button" class="conn-act ${isConn?'connected':''}" data-conn-id="${id}">${esc(actLabel)}</button>
+        <button type="button" class="conn-act ${isConn?'connected':''}" data-conn-id="${id}" data-conn-name="${esc(name)}">${esc(actLabel)}</button>
       </div>`;
     }).join('')}</div>`).join('')+`<p id="connPaneMsg" class="studio-note" style="margin-top:10px"></p>`;
 
+  const host=$('#connSetupHost');
+  const openConnectorSetup=(id,name)=>{
+    const meta=CONN_META[id]||{url:'https://'+id+'.com',ph:'Token / URL',hint:''};
+    host.innerHTML=`
+      <div class="conn-setup-box">
+        <div class="conn-setup-head">
+          <span class="conn-setup-title">${lang==='ar'?'ربط ':'Connect '}${esc(name)}</span>
+          <button type="button" class="conn-act" id="connSetupCancel">${lang==='ar'?'إغلاق':'Close'}</button>
+        </div>
+        <div class="conn-setup-hint">${esc(meta.hint)}</div>
+        <input type="text" class="conn-setup-input" id="connSetupVal" placeholder="${esc(meta.ph)}">
+        <div class="conn-setup-acts">
+          <button type="button" class="muse-btn primary" id="connSetupSave">${lang==='ar'?'حفظ والربط الآن':'Save & Connect'}</button>
+          <button type="button" class="muse-btn" id="connSetupBrowser">${lang==='ar'?'فتح '+name+' لتسجيل الدخول':'Open '+name+' Login'}</button>
+        </div>
+      </div>`;
+    host.scrollIntoView({behavior:'smooth',block:'nearest'});
+    $('#connSetupCancel').onclick=()=>{host.innerHTML=''};
+    $('#connSetupBrowser').onclick=()=>{
+      $('#settingsDialog').close();
+      runInlineBrowserTask(meta.url, (lang==='ar'?'تسجيل الدخول وربط ':'Sign in to ')+name, {startTakeover:true});
+    };
+    $('#connSetupSave').onclick=async()=>{
+      const val=($('#connSetupVal').value||'').trim();
+      if(!val)return;
+      const msg=$('#connPaneMsg');
+      try{
+        if(id==='pachat'){
+          const r=await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:val,pairingCode:val,webhookUrl:val})});
+          const d=await r.json();
+          if(!r.ok||!d.ok){msg.textContent=d.error||'Error';return}
+          msg.textContent=lang==='ar'?`تم ربط Pachat بنجاح${d.pairingCode?' (الرمز: '+d.pairingCode+')':''}.`:`Pachat connected${d.pairingCode?' ('+d.pairingCode+')':''}.`;
+        }else{
+          const r=await fetch('/api/connectors/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider:id,value:val,mode:'direct'})});
+          const d=await r.json();
+          if(!r.ok||!d.ok){msg.textContent=d.error||'Error';return}
+          msg.textContent=lang==='ar'?`تم ربط ${name} وحفظه في الخزنة المشفّرة بنجاح.`:`${name} connected securely.`;
+        }
+        host.innerHTML='';
+        await renderConnectorsPane();
+      }catch(e){msg.textContent=String(e?.message||e)}
+    };
+  };
+
   pane.querySelectorAll('[data-conn-id]').forEach(b=>b.onclick=async()=>{
-    const id=b.dataset.connId, s=status[id]||{};
+    const id=b.dataset.connId, name=b.dataset.connName||id, s=status[id]||{};
     if(id==='google'){location.href='/auth/google/start';return}
-    if(id==='pachat'){
-      const hook=prompt(lang==='ar'?'الصق رابط Webhook الخاص بـ Pachat (https://...):':'Paste your Pachat Webhook URL (https://...):');
-      if(hook&&hook.startsWith('https://')){
-        await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({webhookUrl:hook})}).catch(()=>{});
-        renderConnectorsPane();
-      }
-      return;
-    }
     if(s.connected){
       await fetch('/api/connect/'+id+'/disconnect',{method:'POST'}).catch(()=>{});
       renderConnectorsPane();
       return;
     }
     if(s.configured){location.href='/connect/'+id+'/start';return}
-    if(s.handoff){
-      $('#settingsDialog').close();
-      proposeApprovalCard(id,lastAnswer||(lang==='ar'?'رسالة جاهزة من الإمبراطور':'Ready message from Emperor'));
-      return;
-    }
-    $('#connPaneMsg').textContent=lang==='ar'
-      ?'لربط '+id.toUpperCase()+' رسمياً بضغطة زر: أضف مفاتيح OAuth الخاصة به في Cloudflare Workers Secrets.'
-      :'To enable official 1-tap OAuth for '+id.toUpperCase()+', add its OAuth client secret in Cloudflare Workers.';
+    openConnectorSetup(id,name);
   });
 }
 
@@ -586,7 +660,7 @@ function detectInlineLinkSetup(text){
   const u=s.match(/https:\/\/[^\s]+/i);
   if(!u)return null;
   if(/(متصفح لينيكس|linux browser|hf\.space)/i.test(s))return {kind:'linux',url:u[0]};
-  if(/(pachat|باشات|باتشات)/i.test(s))return {kind:'pachat',url:u[0]};
+  if(/(pachat|باشات|باتشات)/i.test(s))return {kind:'pachat',url:u?u[0]:'',prompt:s};
   return null;
 }
 function detectInlineListRequest(text){
@@ -596,198 +670,66 @@ function detectInlineListRequest(text){
   return null;
 }
 
-// --- v12 In-UI Scramjet 2.x (WASM Virtual Browser) + Cloud Chrome Fallback ---
-let _scramControllerPromise=null;
-function loadClassicScript(src){
-  return new Promise((resolve,reject)=>{
-    if(document.querySelector(`script[src="${src}"]`))return resolve();
-    const s=document.createElement('script');
-    s.src=src;s.async=false;
-    s.onload=resolve;
-    s.onerror=()=>reject(new Error('Failed to load '+src));
-    document.head.append(s);
-  });
-}
-async function getScramjetController(){
-  if(_scramControllerPromise)return _scramControllerPromise;
-  _scramControllerPromise=(async()=>{
-    if(!('serviceWorker' in navigator))throw new Error('ServiceWorker unsupported');
-    const reg=await navigator.serviceWorker.register('/sw.js',{scope:'/'});
-    await navigator.serviceWorker.ready;
-    if(!navigator.serviceWorker.controller){
-      await new Promise((res)=>{
-        const t=setTimeout(res,2500);
-        navigator.serviceWorker.addEventListener('controllerchange',()=>{clearTimeout(t);res()},{once:true});
-      });
-    }
-    await loadClassicScript('/scram/scramjet.js');
-    await loadClassicScript('/scram/controller.api.js');
-    const bareMod=await import('/scram/bare-transport.mjs');
-    const BareClient=bareMod.default||bareMod.BareClient;
-    const api=window.$scramjetController;
-    if(!api||!api.Controller||!BareClient)throw new Error('Scramjet runtime unavailable');
-    const controller=new api.Controller({
-      serviceworker:reg,
-      transport:new BareClient(new URL('/bare/',location.origin)),
-      config:{
-        scramjetPath:'/scram/scramjet.js',
-        wasmPath:'/scram/scramjet.wasm',
-        injectPath:'/scram/controller.inject.js'
-      }
-    });
-    if(typeof controller.wait==='function')await controller.wait();
-    return controller;
-  })().catch(err=>{_scramControllerPromise=null;throw err});
-  return _scramControllerPromise;
+// --- v13 Minimal Autonomous Agent Browser (Compact Agent Mode + Full-Width Take Control + Approval Card + Auto-Hide) ---
+function showAgentApprovalCard(actionLabel,detail,onApprove,onReject){
+  const box=document.createElement('div');
+  box.className='agent-approve-card';
+  const title=lang==='ar'?`هل أنت موافق على: ${actionLabel}`:(lang==='fr'?`Approuvez-vous : ${actionLabel}`:`Do you approve: ${actionLabel}`);
+  box.innerHTML=`
+    <div class="agent-approve-title">${esc(title)}</div>
+    ${detail?`<div class="agent-approve-detail">${esc(detail)}</div>`:''}
+    <div class="agent-approve-acts">
+      <button type="button" class="muse-btn primary" data-ans="yes">${lang==='ar'?'موافق':(lang==='fr'?'Approuver':'Approve')}</button>
+      <button type="button" class="muse-btn" data-ans="no">${lang==='ar'?'أرفض':(lang==='fr'?'Refuser':'Reject')}</button>
+    </div>`;
+  $('#thread').append(box);
+  scrollThread();
+  box.querySelector('[data-ans="yes"]').onclick=()=>{box.remove();if(onApprove)onApprove()};
+  box.querySelector('[data-ans="no"]').onclick=()=>{box.remove();if(onReject)onReject()};
 }
 
-function scanFrameDom(win){
-  const doc=win.document;
-  const out=[];const map=new Map();
-  const sel='a,button,input,textarea,select,[role="button"],[role="link"],[role="searchbox"]';
-  let idx=0;
-  for(const el of doc.querySelectorAll(sel)){
-    const r=el.getBoundingClientRect();
-    if(r.width<6||r.height<6||r.bottom<0||r.top>win.innerHeight)continue;
-    idx++;
-    map.set(idx,el);
-    out.push({
-      id:idx,
-      tag:el.tagName.toLowerCase(),
-      type:(el.getAttribute('type')||'').toLowerCase(),
-      text:(el.innerText||el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.value||'').trim().slice(0,80)
-    });
-    if(out.length>=50)break;
+function agentStatusLabel(action){
+  if(lang==='fr'){
+    if(action==='type')return 'L’agent écrit...';
+    if(action==='click')return 'L’agent clique...';
+    if(action==='scroll')return 'L’agent fait défiler...';
+    if(action==='navigate')return 'L’agent navigue...';
+    if(action==='register')return 'L’agent s’inscrit...';
+    if(action==='ask_user')return 'En attente de votre validation...';
+    return 'L’agent travaille...';
   }
-  return {elements:out,map,url:win.location.href,title:doc.title||''};
+  if(lang==='en'){
+    if(action==='type')return 'Agent is typing...';
+    if(action==='click')return 'Agent is clicking...';
+    if(action==='scroll')return 'Agent is scrolling...';
+    if(action==='navigate')return 'Agent is navigating...';
+    if(action==='register')return 'Agent is submitting...';
+    if(action==='ask_user')return 'Waiting for your approval...';
+    return 'Agent is working...';
+  }
+  if(action==='type')return 'الوكيل يكتب...';
+  if(action==='click')return 'الوكيل ينقر...';
+  if(action==='scroll')return 'الوكيل يتصفح الصفحة...';
+  if(action==='navigate')return 'الوكيل ينتقل إلى الصفحة...';
+  if(action==='register')return 'الوكيل يسجّل...';
+  if(action==='ask_user')return 'الوكيل ينتظر موافقتك...';
+  return 'الوكيل يعمل...';
 }
 
-async function runCloudChromeInCard(card,targetUrl,goal){
-  const domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
-  let sessionId='';let targetId='';let liveViewUrl='';
-  let viewport={width:900,height:640};let busy=false;
-
-  card.innerHTML=`
-    <div class="muse-bar">
-      <div class="muse-url-wrap"><span class="muse-dot"></span><span class="muse-url" data-role="url">${esc(domain)}</span></div>
-      <span class="muse-state" data-role="state">${lang==='ar'?'جارٍ تشغيل كروم السحابي...':'Starting Cloud Chrome...'}</span>
-    </div>
-    <div class="cloud-screen-wrap" data-role="wrap">
-      <img class="cloud-screen" data-role="screen" alt="${esc(domain)}">
-      <div class="cloud-loading" data-role="loader">${lang==='ar'?'جارٍ فتح كروم السحابي...':'Launching Cloud Chrome...'}</div>
-    </div>
-    <div class="cloud-log hidden" data-role="log"></div>
-    <div class="cloud-type-bar hidden" data-role="typeBar">
-      <input type="text" class="cloud-type-input" data-role="typeInput" placeholder="${lang==='ar'?'اكتب النص واضغط إرسال...':'Type text and press Send...'}">
-      <button type="button" class="muse-btn primary" data-act="sendType">${lang==='ar'?'إرسال':'Send'}</button>
-    </div>
-    <div class="muse-controls"><div class="muse-ctrl-group">
-      <button type="button" class="muse-btn primary" data-act="aiStep">${lang==='ar'?'وكيل AI':'AI Step'}</button>
-      <button type="button" class="muse-btn" data-act="toggleType">${lang==='ar'?'كتابة':'Type'}</button>
-      <button type="button" class="muse-btn" data-act="scrollDown">${lang==='ar'?'تمرير لأسفل':'Scroll Down'}</button>
-      <button type="button" class="muse-btn" data-act="scrollUp">${lang==='ar'?'تمرير لأعلى':'Scroll Up'}</button>
-      <button type="button" class="muse-btn" data-act="back">${lang==='ar'?'رجوع':'Back'}</button>
-      <button type="button" class="muse-btn" data-act="refresh">${lang==='ar'?'تحديث':'Refresh'}</button>
-      <a class="muse-btn hidden" data-role="liveLink" target="_blank" rel="noopener">${lang==='ar'?'بث حي':'Live View'}</a>
-      <button type="button" class="muse-btn" data-act="close">${lang==='ar'?'إغلاق':'Close'}</button>
-    </div></div>`;
-
-  const dot=card.querySelector('.muse-dot');
-  const urlEl=card.querySelector('[data-role="url"]');
-  const stateEl=card.querySelector('[data-role="state"]');
-  const wrap=card.querySelector('[data-role="wrap"]');
-  const screen=card.querySelector('[data-role="screen"]');
-  const loader=card.querySelector('[data-role="loader"]');
-  const logEl=card.querySelector('[data-role="log"]');
-  const typeBar=card.querySelector('[data-role="typeBar"]');
-  const typeInput=card.querySelector('[data-role="typeInput"]');
-  const liveLink=card.querySelector('[data-role="liveLink"]');
-
-  const setLog=(msg)=>{if(!msg){logEl.classList.add('hidden');return}logEl.textContent=msg;logEl.classList.remove('hidden')};
-  const setLoading=(on,label)=>{busy=on;loader.style.display=on?'flex':'none';if(label)loader.textContent=label};
-  const applyState=(d)=>{
-    if(d.frame)screen.src=d.frame;
-    if(d.url)urlEl.textContent=d.url.replace(/^https?:\/\//,'').slice(0,48);
-    stateEl.textContent=lang==='ar'?'كروم سحابي — انقر على الشاشة':'Cloud Chrome — Tap to Interact';
-    dot.classList.add('live');
-  };
-
-  try{
-    const r=await fetch('/api/browser/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:targetUrl})});
-    const d=await r.json();
-    if(!r.ok||!d.ok){
-      setLoading(false);
-      stateEl.textContent=lang==='ar'?'كروم السحابي غير متاح حالياً':'Cloud Chrome unavailable';
-      setLog(d.error||'Error');
-      liveLink.href=targetUrl;liveLink.textContent=lang==='ar'?'فتح مباشر':'Open Direct';liveLink.classList.remove('hidden');
-      return;
-    }
-    sessionId=d.sessionId;targetId=d.targetId||'';liveViewUrl=d.liveViewUrl||'';
-    if(d.viewport)viewport=d.viewport;
-    applyState(d);
-    if(liveViewUrl){liveLink.href=liveViewUrl;liveLink.classList.remove('hidden')}
-    setLoading(false);
-  }catch(e){setLoading(false);setLog(String(e?.message||e));return}
-
-  const sendCdp=async(payload,label)=>{
-    if(!sessionId||busy)return;
-    setLoading(true,label||(lang==='ar'?'جارٍ التنفيذ...':'Executing...'));
-    try{
-      const r=await fetch('/api/browser/cdp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId,targetId,...payload})});
-      const d=await r.json();
-      if(d.ok){applyState(d);if(d.aiAction&&d.aiAction.reason)setLog(`${d.aiAction.action}: ${d.aiAction.reason}`)}
-      else setLog(d.error||'Action failed');
-    }catch(e){setLog(String(e?.message||e))}finally{setLoading(false)}
-  };
-  screen.onclick=(ev)=>{
-    if(!sessionId||busy)return;
-    const rect=screen.getBoundingClientRect();
-    if(!rect.width||!rect.height)return;
-    const rx=(ev.clientX-rect.left)/rect.width;const ry=(ev.clientY-rect.top)/rect.height;
-    const tap=document.createElement('span');tap.className='cloud-tap';tap.style.left=(rx*100)+'%';tap.style.top=(ry*100)+'%';
-    wrap.append(tap);setTimeout(()=>tap.remove(),600);
-    sendCdp({action:'click',x:Math.round(rx*viewport.width),y:Math.round(ry*viewport.height)},lang==='ar'?'جارٍ النقر...':'Clicking...');
-  };
-  card.querySelector('[data-act="toggleType"]').onclick=()=>{typeBar.classList.toggle('hidden');if(!typeBar.classList.contains('hidden'))typeInput.focus()};
-  const doType=()=>{const val=typeInput.value.trim();if(!val)return;typeInput.value='';sendCdp({action:'type',text:val},lang==='ar'?'جارٍ الكتابة...':'Typing...')};
-  card.querySelector('[data-act="sendType"]').onclick=doType;
-  typeInput.onkeydown=(e)=>{if(e.key==='Enter'){e.preventDefault();doType()}};
-  card.querySelector('[data-act="scrollDown"]').onclick=()=>sendCdp({action:'scroll',deltaY:420});
-  card.querySelector('[data-act="scrollUp"]').onclick=()=>sendCdp({action:'scroll',deltaY:-420});
-  card.querySelector('[data-act="back"]').onclick=()=>sendCdp({action:'back'});
-  card.querySelector('[data-act="refresh"]').onclick=()=>sendCdp({action:'refresh'});
-  card.querySelector('[data-act="aiStep"]').onclick=()=>sendCdp({action:'ai_step',goal:goal||targetUrl,lang},lang==='ar'?'الوكيل ينفذ خطوة...':'AI Agent acting...');
-  card.querySelector('[data-act="close"]').onclick=async()=>{
-    if(sessionId){
-      await fetch('/api/browser/close',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId})}).catch(()=>{});
-      sessionId='';dot.classList.remove('live');stateEl.textContent=lang==='ar'?'تم إغلاق الجلسة':'Session closed';
-    }
-  };
-}
-
-async function runInlineBrowserTask(targetUrl,goal){
+async function runInlineBrowserTask(targetUrl,goal,opts={}){
   document.body.classList.add('has-thread');
   const card=document.createElement('div');
-  card.className='muse-browser';
-  const linuxUrl=localStorage.getItem('emperor_linux_browser_url')||'';
+  card.className='muse-browser '+(opts.startTakeover?'takeover':'compact');
   const domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
-  let expanded=false;
 
-  if(linuxUrl){
-    card.innerHTML=`
-      <div class="muse-bar">
-        <div class="muse-url-wrap"><span class="muse-dot live"></span><span class="muse-url">${esc(domain)}</span></div>
-        <span class="muse-state">${lang==='ar'?'متصفح لينيكس مباشر':'Live Linux Browser'}</span>
-      </div>
-      <div class="muse-stage expanded"><iframe class="live-proxy" src="${esc(linuxUrl)}" allow="clipboard-read; clipboard-write; fullscreen; autoplay"></iframe></div>
-      <div class="muse-controls"><div class="muse-ctrl-group">
-        <a class="muse-btn primary" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'فتح في تبويب كامل':'Open Full Tab'}</a>
-      </div></div>`;
-    $('#thread').append(card);scrollThread();
-    history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
-    persistCurrentSession();
-    return;
-  }
+  let sessionId='';
+  let targetId='';
+  let currentUrl=targetUrl;
+  let liveViewUrl='';
+  let viewport={width:900,height:640};
+  let takingOver=!!opts.startTakeover;
+  let busy=false;
+  let stopped=false;
 
   card.innerHTML=`
     <div class="muse-bar">
@@ -795,103 +737,190 @@ async function runInlineBrowserTask(targetUrl,goal){
         <span class="muse-dot"></span>
         <span class="muse-url" data-role="url">${esc(domain)}</span>
       </div>
-      <span class="muse-state" data-role="state">${lang==='ar'?'جارٍ تشغيل محرك Scramjet WASM...':'Booting Scramjet WASM...'}</span>
+      <span class="muse-state" data-role="modeTag">${takingOver?(lang==='ar'?'القيادة بيدك':'You are in control'):(lang==='ar'?'الوكيل يقود المتصفح':'Agent Driving')}</span>
     </div>
-    <div class="muse-stage expanded" data-role="stage">
-      <div class="cloud-loading" data-role="loader">${lang==='ar'?'جارٍ تهيئة المتصفح الافتراضي داخل الواجهة...':'Initializing Virtual Browser inside UI...'}</div>
+    <div class="cloud-screen-wrap" data-role="wrap">
+      <img class="cloud-screen" data-role="screen" alt="${esc(domain)}">
+      <div class="cloud-loading" data-role="loader">${agentStatusLabel('work')}</div>
     </div>
-    <div class="cloud-log hidden" data-role="log"></div>
-    <div class="muse-controls">
-      <div class="muse-ctrl-group">
-        <button type="button" class="muse-btn primary" data-act="aiStep">${lang==='ar'?'وكيل AI':'AI Step'}</button>
-        <button type="button" class="muse-btn" data-act="expand">${lang==='ar'?'توسيع':'Expand'}</button>
-        <button type="button" class="muse-btn" data-act="reload">${lang==='ar'?'تحديث':'Reload'}</button>
-        <button type="button" class="muse-btn" data-act="cloud">${lang==='ar'?'كروم سحابي':'Cloud Chrome'}</button>
-        <a class="muse-btn" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'تبويب جديد':'New Tab'}</a>
+    <div class="cloud-type-bar ${takingOver?'':'hidden'}" data-role="typeBar">
+      <input type="text" class="cloud-type-input" data-role="typeInput" placeholder="${lang==='ar'?'اكتب هنا واضغط إرسال للتفاعل مع الموقع...':'Type here and press Send...'}">
+      <button type="button" class="muse-btn primary" data-act="sendType">${lang==='ar'?'إرسال':'Send'}</button>
+    </div>
+    <div class="agent-live-bar">
+      <div class="agent-status-wrap">
+        <span class="muse-dot live" data-role="sdot"></span>
+        <span class="agent-status-text" data-role="status">${agentStatusLabel('work')}</span>
       </div>
+      <button type="button" class="muse-btn primary" data-act="toggleControl">${takingOver?(lang==='ar'?'إرجاع للوكيل':'Return to Agent'):(lang==='ar'?'تولّي القيادة':'Take Control')}</button>
     </div>`;
 
   $('#thread').append(card);
   scrollThread();
 
   const dot=card.querySelector('.muse-dot');
-  const stateEl=card.querySelector('[data-role="state"]');
-  const stage=card.querySelector('[data-role="stage"]');
+  const urlEl=card.querySelector('[data-role="url"]');
+  const modeTag=card.querySelector('[data-role="modeTag"]');
+  const wrap=card.querySelector('[data-role="wrap"]');
+  const screen=card.querySelector('[data-role="screen"]');
   const loader=card.querySelector('[data-role="loader"]');
-  const logEl=card.querySelector('[data-role="log"]');
-  const setLog=(msg)=>{if(!msg){logEl.classList.add('hidden');return}logEl.textContent=msg;logEl.classList.remove('hidden')};
+  const typeBar=card.querySelector('[data-role="typeBar"]');
+  const typeInput=card.querySelector('[data-role="typeInput"]');
+  const statusEl=card.querySelector('[data-role="status"]');
+  const toggleBtn=card.querySelector('[data-act="toggleControl"]');
 
-  let scramFrame=null;
-  let iframeEl=null;
-
-  try{
-    const controller=await getScramjetController();
-    scramFrame=controller.createFrame();
-    iframeEl=scramFrame.frame;
-    iframeEl.className='live-proxy';
-    iframeEl.setAttribute('allow','clipboard-read; clipboard-write; fullscreen; autoplay');
-    stage.append(iframeEl);
-    scramFrame.go(targetUrl);
-    loader.style.display='none';
-    dot.classList.add('live');
-    stateEl.textContent=lang==='ar'?'متصفح Scramjet WASM مباشر':'Scramjet WASM Live';
-  }catch(e){
-    setLog((lang==='ar'?'تحويل تلقائي إلى كروم السحابي: ':'Auto-switching to Cloud Chrome: ')+String(e?.message||e));
-    await runCloudChromeInCard(card,targetUrl,goal);
-    history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
-    persistCurrentSession();
-    return;
-  }
-
-  const expBtn=card.querySelector('[data-act="expand"]');
-  expBtn.onclick=()=>{
-    expanded=!expanded;
-    iframeEl.style.height=expanded?'68vh':'440px';
-    expBtn.textContent=expanded?(lang==='ar'?'تصغير':'Collapse'):(lang==='ar'?'توسيع':'Expand');
-    scrollThread();
+  const setStatus=(txt)=>{statusEl.textContent=txt};
+  const setLoading=(on,txt)=>{
+    busy=on;
+    loader.style.display=on?'flex':'none';
+    if(txt){loader.textContent=txt;statusEl.textContent=txt}
   };
-  card.querySelector('[data-act="reload"]').onclick=()=>{try{scramFrame.go(targetUrl)}catch{iframeEl.src=iframeEl.src}};
-  card.querySelector('[data-act="cloud"]').onclick=()=>runCloudChromeInCard(card,targetUrl,goal);
+  const applyState=(d)=>{
+    if(d.sessionId)sessionId=d.sessionId;
+    if(d.targetId)targetId=d.targetId;
+    if(d.liveViewUrl)liveViewUrl=d.liveViewUrl;
+    if(d.frame)screen.src=d.frame;
+    if(d.url){currentUrl=d.url;urlEl.textContent=d.url.replace(/^https?:\/\//,'').slice(0,48)}
+    dot.classList.add('live');
+  };
 
-  card.querySelector('[data-act="aiStep"]').onclick=async()=>{
-    try{
-      const win=iframeEl.contentWindow;
-      if(!win||!win.document)throw new Error('Frame not ready');
-      setLog(lang==='ar'?'الوكيل يقرأ الصفحة وينفذ خطوة...':'AI Agent reading page and acting...');
-      const snap=scanFrameDom(win);
-      const r=await fetch('/api/browser/act',{
-        method:'POST',
-        headers:{'content-type':'application/json'},
-        body:JSON.stringify({goal:goal||targetUrl,url:snap.url,title:snap.title,elements:snap.elements,steps:[],lang})
-      });
-      const d=await r.json();
-      if(!d.ok){setLog(d.error||'Agent error');return}
-      setLog(`${d.action}: ${d.reason||''}`);
-      const el=d.elementId?snap.map.get(Number(d.elementId)):null;
-      if(el){
-        const prev=el.style.outline;
-        el.style.outline='3px solid #d4af37';
-        setTimeout(()=>{try{el.style.outline=prev}catch{}},1500);
-      }
-      if(d.action==='click'&&el)el.click();
-      else if(d.action==='type'&&el&&d.value){
-        el.focus();
-        el.value=String(d.value);
-        el.dispatchEvent(new Event('input',{bubbles:true}));
-        el.dispatchEvent(new Event('change',{bubbles:true}));
-        el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
-      }else if(d.action==='scroll'){
-        win.scrollBy({top:d.value==='up'?-420:420,behavior:'smooth'});
-      }else if(d.action==='navigate'&&d.value){
-        scramFrame.go(String(d.value));
-      }
-    }catch(e){
-      setLog((lang==='ar'?'لم تكتمل قراءة الصفحة بعد — جرّب بعد ثانية أو اضغط كروم سحابي. ':'Page not ready yet — retry or use Cloud Chrome. '));
+  const finishAndHide=(summaryText)=>{
+    stopped=true;
+    if(sessionId){
+      fetch('/api/browser/close',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId})}).catch(()=>{});
+      sessionId='';
+    }
+    card.classList.remove('takeover');
+    card.classList.add('auto-hidden');
+    if(summaryText){
+      addAnswer(summaryText,{});
+      history.push({role:'assistant',content:summaryText});
+      persistCurrentSession();
     }
   };
 
-  history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
-  persistCurrentSession();
+  const sendCdp=async(payload,label)=>{
+    if(busy)return null;
+    setLoading(true,label||agentStatusLabel(payload.action||'work'));
+    try{
+      const r=await fetch('/api/browser/cdp',{
+        method:'POST',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({sessionId,targetId,currentUrl,...payload})
+      });
+      const d=await r.json();
+      if(d.ok){
+        applyState(d);
+        return d;
+      }
+      setStatus(d.error||(lang==='ar'?'تعذر تنفيذ الخطوة':'Step failed'));
+      return null;
+    }catch(e){
+      setStatus(String(e?.message||e));
+      return null;
+    }finally{
+      setLoading(false);
+    }
+  };
+
+  const runAutonomousLoop=async()=>{
+    if(takingOver||stopped)return;
+    const isSimpleOpen=/^(افتح|ادخل|اذهب|زور|open|go to|visit|ouvre)\s+\S+$/i.test(String(goal||'').trim());
+    if(isSimpleOpen){
+      setStatus(lang==='ar'?'الموقع جاهز — اضغط تولّي القيادة للتفاعل أو اكتب مهمتك للوكيل':'Site ready — tap Take Control or give the agent a task');
+      return;
+    }
+    for(let step=0;step<5;step++){
+      if(takingOver||stopped)return;
+      setStatus(lang==='ar'?`الوكيل يقرأ الصفحة وينفذ الخطوة ${step+1}...`:`Agent analyzing & executing step ${step+1}...`);
+      const d=await sendCdp({action:'ai_step',goal:goal||targetUrl,lang},agentStatusLabel('work'));
+      if(!d||!d.aiAction)return;
+      const act=d.aiAction;
+      if(act.action==='done'){
+        finishAndHide(act.reason||(lang==='ar'?'أتمّ الوكيل المهمة بنجاح وأغلق المتصفح تلقائياً.':'Task completed and browser closed automatically.'));
+        return;
+      }
+      if(act.action==='ask_user'){
+        setStatus(agentStatusLabel('ask_user'));
+        const label=/password|كلمة مرور|تسجيل|login|sign/i.test(String(act.reason||''))
+          ?(lang==='ar'?'التسجيل / تسجيل الدخول':'Sign In / Registration')
+          :(lang==='ar'?'تنفيذ هذا الإجراء':'Execute this action');
+        showAgentApprovalCard(label,act.reason||'',()=>{
+          if(!takingOver)toggleControl();
+        },()=>{
+          setStatus(lang==='ar'?'تم رفض الإجراء بناءً على طلبك.':'Action rejected by user.');
+        });
+        return;
+      }
+      setStatus(`${agentStatusLabel(act.action)} ${act.reason||''}`.trim());
+      await new Promise(r=>setTimeout(r,650));
+    }
+    setStatus(lang==='ar'?'الوكيل أنهى الجولة — يمكنك تولّي القيادة أو إعطاؤه أمراً جديداً':'Agent paused — tap Take Control or send next instruction');
+  };
+
+  const toggleControl=()=>{
+    takingOver=!takingOver;
+    card.classList.toggle('takeover',takingOver);
+    card.classList.toggle('compact',!takingOver);
+    typeBar.classList.toggle('hidden',!takingOver);
+    modeTag.textContent=takingOver?(lang==='ar'?'القيادة بيدك — انقر واكتب بحرية':'You are in control'):(lang==='ar'?'الوكيل يقود المتصفح':'Agent Driving');
+    toggleBtn.textContent=takingOver?(lang==='ar'?'إرجاع للوكيل':'Return to Agent'):(lang==='ar'?'تولّي القيادة':'Take Control');
+    if(takingOver){
+      setStatus(lang==='ar'?'انقر على أي مكان في الصفحة أو اكتب في الشريط بالأعلى':'Tap anywhere on the page or type below');
+    }else{
+      setStatus(agentStatusLabel('work'));
+      runAutonomousLoop();
+    }
+    scrollThread();
+  };
+
+  toggleBtn.onclick=toggleControl;
+
+  screen.onclick=(ev)=>{
+    if(!takingOver||busy)return;
+    const rect=screen.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const rx=(ev.clientX-rect.left)/rect.width;
+    const ry=(ev.clientY-rect.top)/rect.height;
+    const tap=document.createElement('span');
+    tap.className='cloud-tap';
+    tap.style.left=(rx*100)+'%';
+    tap.style.top=(ry*100)+'%';
+    wrap.append(tap);
+    setTimeout(()=>tap.remove(),600);
+    sendCdp({action:'click',x:Math.round(rx*viewport.width),y:Math.round(ry*viewport.height)},lang==='ar'?'جارٍ النقر...':'Clicking...');
+  };
+
+  const doType=()=>{
+    const val=typeInput.value.trim();
+    if(!val)return;
+    typeInput.value='';
+    sendCdp({action:'type',text:val},lang==='ar'?'جارٍ الكتابة...':'Typing...');
+  };
+  card.querySelector('[data-act="sendType"]').onclick=doType;
+  typeInput.onkeydown=(e)=>{if(e.key==='Enter'){e.preventDefault();doType()}};
+
+  // Start real Cloud Chrome session
+  try{
+    const r=await fetch('/api/browser/session',{
+      method:'POST',
+      headers:{'content-type':'application/json'},
+      body:JSON.stringify({url:targetUrl})
+    });
+    const d=await r.json();
+    if(!r.ok||!d.ok){
+      setLoading(false);
+      setStatus(d.error||(lang==='ar'?'تعذر فتح المتصفح السحابي':'Could not open Cloud Chrome'));
+      return;
+    }
+    if(d.viewport)viewport=d.viewport;
+    applyState(d);
+    setLoading(false);
+    if(!takingOver)await runAutonomousLoop();
+  }catch(e){
+    setLoading(false);
+    setStatus(String(e?.message||e));
+  }
 }
 
 async function renderInlineListCard(kind){
@@ -1023,8 +1052,12 @@ async function send(){
     }
     if(setupReq.kind==='pachat'){
       try{
-        await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({webhookUrl:setupReq.url})});
-        addAnswer(lang==='ar'?'تم ربط Pachat بنجاح.':'Pachat connected.',{});
+        const r=await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:setupReq.prompt||text,webhookUrl:setupReq.url||''})});
+        const d=await r.json();
+        if(d.ok){
+          const msg=lang==='ar'?`تم ربط تطبيق Pachat بنجاح${d.pairingCode?' برمز الإقران: '+d.pairingCode:''}.`:`Pachat connected${d.pairingCode?' with pairing code: '+d.pairingCode:''}.`;
+          addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();
+        }else{addAnswer(d.error||t().err,{})}
       }catch{addAnswer(t().err,{})}
       return;
     }

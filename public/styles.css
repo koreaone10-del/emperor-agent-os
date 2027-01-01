@@ -398,3 +398,38 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(5px)}
 .cloud-type-input{flex:1;min-width:0;padding:8px 12px;border-radius:12px;border:1px solid rgba(212,175,55,.32);
   background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:13.5px;outline:none}
 .cloud-log{padding:8px 14px;font-size:12.5px;color:var(--champagne);border-top:1px solid var(--line-soft);background:rgba(212,175,55,.06)}
+
+/* v13 — Minimal Manus-style Browser Takeover, Live Agent Status, Approval Card & Brand SVGs */
+.conn-badge svg{width:20px;height:20px;display:block;fill:currentColor}
+.conn-setup-box{margin:12px 0 4px;padding:14px;border-radius:18px;border:1px solid rgba(212,175,55,.38);
+  background:linear-gradient(155deg,rgba(28,23,12,.92),rgba(10,10,12,.96));display:flex;flex-direction:column;gap:10px}
+.conn-setup-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.conn-setup-title{font-size:14.5px;font-weight:600;color:var(--champagne)}
+.conn-setup-hint{font-size:12.5px;color:var(--muted);line-height:1.55}
+.conn-setup-input{width:100%;padding:10px 12px;border-radius:12px;border:1px solid rgba(212,175,55,.32);
+  background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:13.5px;outline:none}
+.conn-setup-acts{display:flex;gap:8px;flex-wrap:wrap}
+
+.muse-browser.compact .cloud-screen-wrap{max-height:240px}
+.muse-browser.compact .cloud-screen{max-height:240px;object-fit:cover;object-position:top}
+.muse-browser.takeover{position:fixed;inset:10px;z-index:1200;margin:0;border-radius:20px;
+  display:flex;flex-direction:column;background:#08080a;border:1px solid rgba(212,175,55,.55);
+  box-shadow:0 24px 80px rgba(0,0,0,.88)}
+.muse-browser.takeover .cloud-screen-wrap{flex:1;max-height:none;display:flex;align-items:center;justify-content:center;background:#050507}
+.muse-browser.takeover .cloud-screen{width:100%;height:100%;max-height:none;object-fit:contain}
+.muse-browser.takeover .live-view-frame{width:100%;height:100%;flex:1;border:none;background:#050507}
+.muse-browser.auto-hidden{display:none}
+
+.agent-live-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:11px 14px;background:rgba(0,0,0,.52);border-top:1px solid var(--line-soft)}
+.agent-status-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.agent-status-text{font-size:13px;color:var(--champagne);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.agent-approve-card{margin-top:8px;padding:15px 16px;border-radius:18px;
+  border:1px solid rgba(212,175,55,.45);
+  background:linear-gradient(160deg,rgba(30,24,13,.95),rgba(10,10,12,.98));
+  display:flex;flex-direction:column;gap:10px;animation:msg-in .3s var(--ease) both}
+.agent-approve-title{font-size:14.5px;font-weight:600;color:var(--champagne)}
+.agent-approve-detail{font-size:13px;color:var(--muted);line-height:1.5}
+.agent-approve-acts{display:flex;gap:10px;margin-top:2px}
+.agent-approve-acts .muse-btn{flex:1;text-align:center;padding:9px 14px;font-size:13.5px}

@@ -164,11 +164,11 @@ test('e2e v10: /api/sessions saves, lists, and deletes user chat sessions', asyn
   assert.equal((await afterRes.json()).items.length, 0);
 });
 
-test('e2e v12: /api/health returns v12-scramjet with freeOnly and version 5', async () => {
+test('e2e v13: /api/health returns v13-agent-os with freeOnly and version 5', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const d = await (await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/health'), env, { waitUntil() {} })).json();
   assert.equal(d.ok, true);
-  assert.equal(d.release, 'v12-scramjet');
+  assert.equal(d.release, 'v13-agent-os');
   assert.equal(d.version, 5);
   assert.equal(d.freeOnly, true);
 });
@@ -343,4 +343,28 @@ test('e2e v12: Built-in Bare Server v3 advertises v3 and blocks private SSRF URL
     headers: { 'x-bare-url': 'http://127.0.0.1:8080/secret' },
   }), env, { waitUntil() {} });
   assert.equal(rSsrf.status, 400);
+});
+
+test('e2e v13: /api/pachat/connect accepts pairing code prompt (SYBA-8X35) and /api/connectors/save connects any platform', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const rPac = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/pachat/connect', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: 'Set up Pachat for me: follow the instructions at https://pachat.ai/install.md and connect with pairing code SYBA-8X35' }),
+  }), env, { waitUntil() {} });
+  const dPac = await rPac.json();
+  assert.equal(rPac.status, 200);
+  assert.equal(dPac.ok, true);
+  assert.equal(dPac.connected, 'pachat');
+  assert.equal(dPac.pairingCode, 'SYBA-8X35');
+
+  const rConn = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/connectors/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: 'telegram', value: '123456:ABC-DEF', mode: 'direct' }),
+  }), env, { waitUntil() {} });
+  const dConn = await rConn.json();
+  assert.equal(rConn.status, 200);
+  assert.equal(dConn.ok, true);
+  assert.equal(dConn.connected, 'telegram');
 });

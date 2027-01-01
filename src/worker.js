@@ -135,7 +135,14 @@ async function workersAI(env,messages,maxTokens,preferredTier,stats){
 async function callModel(env,messages,maxTokens,tier,stats){
   return await workersAI(env,messages,maxTokens,tier,stats);
 }
-const SYSTEM=lang=>`You are Emperor (الإمبراطور), an intelligent, warm, and concise personal AI assistant. Always reply strictly in language code "${lang}" matching the user's message. Be direct, natural, and helpful. Never list internal model names, engines, or system capabilities unless the user specifically asks what you can do.`;
+const SYSTEM=lang=>`You are Emperor (الإمبراطور), a true autonomous, intelligent executive AI agent.
+Always reply strictly in language code "${lang}" matching the user's message.
+Operating principles:
+- Behave as an independent, proactive agent — not a passive chatbot. Break down long or multi-step goals, verify how to accomplish them, analyze pages/data/images thoroughly, and drive toward concrete results.
+- Use any saved user memory provided in context seamlessly.
+- For multi-step or operational tasks, clearly report: where you reached, whether it succeeded or paused, any obstacle encountered, and a concrete alternative strategy if blocked.
+- Before irreversible actions (registration, publishing, sending, deleting, modifying accounts), explicitly ask the user for approval.
+- Never list internal model names or raw backend plumbing unless the user specifically asks.`;
 
 async function patternHint(env,patternKey,category){
   let hitsCount=0;
@@ -451,10 +458,49 @@ async function ensureUserAccount(env, uid){
 
 // --- v11 Cloudflare Browser Run (Real Cloud Chrome CDP) helpers ---
 async function openCdpSocket(webSocketFetcher){
+  if(!webSocketFetcher)throw new Error('Browser Run did not return a WebSocket');
+  if(typeof webSocketFetcher.accept==='function'){
+    try{webSocketFetcher.accept()}catch{}
+    return webSocketFetcher;
+  }
   const res=await webSocketFetcher.fetch('http://host',{headers:{Upgrade:'websocket'}});
   if(!res||!res.webSocket)throw new Error('Browser Run did not return a WebSocket');
   res.webSocket.accept();
   return res.webSocket;
+}
+async function connectOrRecoverBrowser(env,sessionId,targetId,fallbackUrl){
+  // Try existing session (first without targetId, then with targetId)
+  if(sessionId){
+    for(const opts of [undefined, targetId?{targetId}:null]){
+      if(opts===null)continue;
+      try{
+        const conn=await env.BROWSER.connectSession(sessionId,opts);
+        const socket=await openCdpSocket(conn.webSocket);
+        return {socket,sessionId,targetId:targetId||'',recovered:false,liveViewUrl:''};
+      }catch{}
+    }
+  }
+  // Auto-recover: acquire a fresh Cloud Chrome session at fallbackUrl
+  const session=await env.BROWSER.acquire({keepAlive:600000,targets:true});
+  const newSid=session.sessionId;
+  let pageTarget=Array.isArray(session.targets)?session.targets.find(t=>t.type==='page'):null;
+  const safeFallback=safePublicHttps(fallbackUrl||'https://www.google.com')||'https://www.google.com';
+  if(!pageTarget&&env.BROWSER.devtools?.newTarget){
+    pageTarget=await env.BROWSER.devtools.newTarget(newSid,safeFallback);
+  }
+  const newTid=pageTarget?.id||'';
+  const conn=await env.BROWSER.connectSession(newSid);
+  const socket=await openCdpSocket(conn.webSocket);
+  await sendCdpCommand(socket,'Page.enable').catch(()=>{});
+  await sendCdpCommand(socket,'Emulation.setDeviceMetricsOverride',{width:900,height:640,deviceScaleFactor:1,mobile:false}).catch(()=>{});
+  await sendCdpCommand(socket,'Page.navigate',{url:safeFallback});
+  await sleepMs(1000);
+  let liveViewUrl='';
+  if(env.BROWSER.getLiveView){
+    const lv=await env.BROWSER.getLiveView(newSid,{...(newTid?{targetId:newTid}:{}),mode:'tab',expiresInMs:600000}).catch(()=>null);
+    liveViewUrl=lv?.devtoolsFrontendUrl||'';
+  }
+  return {socket,sessionId:newSid,targetId:newTid,recovered:true,liveViewUrl};
 }
 let _cdpSeq=0;
 function sendCdpCommand(socket,method,params={}){
@@ -630,7 +676,7 @@ export default{
         return new Response(JSON.stringify({code:'UNKNOWN',id:'error',message:String(e?.message||e)}),{status:502,headers:{'content-type':'application/json',...bareCors}});
       }
     }
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v12-scramjet',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v13-agent-os',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -771,21 +817,44 @@ export default{
 
     // ---- Pachat Multi-Agent Bridge (Connect + Inbound Webhook) ----
     if(req.method==='POST'&&url.pathname==='/api/pachat/connect'){
-      const {webhookUrl}=await req.json().catch(()=>({}));
-      const target=safePublicHttps(webhookUrl);
-      if(!target)return json({error:'public https webhook url required'},400);
+      const body=await req.json().catch(()=>({}));
+      const rawInput=String(body.pairingCode||body.prompt||body.webhookUrl||'').trim();
+      const codeMatch=rawInput.match(/\b([A-Z0-9]{3,6}-[A-Z0-9]{3,6})\b/i);
+      const target=safePublicHttps(body.webhookUrl||rawInput);
+      const pairingCode=codeMatch?codeMatch[1].toUpperCase():'';
+      if(!target&&!pairingCode)return json({error:'Pachat pairing code (e.g. SYBA-8X35) or https webhook url required'},400);
       const {uid,isNew}=getOrCreateUid(req);
       await ensureSchema(env).catch(()=>{});
+      const payload=JSON.stringify({pairingCode,webhookUrl:target?target.href:'',installUrl:'https://pachat.ai/install.md',connectedAt:Date.now()});
       if(env.DB){
-        const enc=await encryptVaultToken(vaultSeed(env,uid),target.href);
+        const enc=await encryptVaultToken(vaultSeed(env,uid),payload);
         await env.DB.prepare(`INSERT INTO user_connections(uid,provider,token_enc,scopes,updated_at) VALUES(?,?,?,?,?)
-          ON CONFLICT(uid,provider) DO UPDATE SET token_enc=excluded.token_enc,updated_at=excluded.updated_at`)
-          .bind(uid,'pachat',enc,'webhook',Date.now()).run().catch(()=>{});
+          ON CONFLICT(uid,provider) DO UPDATE SET token_enc=excluded.token_enc,scopes=excluded.scopes,updated_at=excluded.updated_at`)
+          .bind(uid,'pachat',enc,pairingCode?'pairing':'webhook',Date.now()).run().catch(()=>{});
       }
       const h=new Headers({'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS});
       h.append('set-cookie','emperor_conn_pachat=1; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000');
       if(isNew)h.append('set-cookie',uidCookieHeader(uid));
-      return new Response(JSON.stringify({ok:true,connected:'pachat',inboundWebhook:`${url.origin}/api/pachat/webhook`}),{status:200,headers:h});
+      return new Response(JSON.stringify({ok:true,connected:'pachat',pairingCode:pairingCode||undefined,inboundWebhook:`${url.origin}/api/pachat/webhook`}),{status:200,headers:h});
+    }
+    if(req.method==='POST'&&url.pathname==='/api/connectors/save'){
+      const body=await req.json().catch(()=>({}));
+      const provider=String(body.provider||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,32);
+      const value=String(body.value||body.token||body.url||body.handle||'').trim().slice(0,2000);
+      const mode=String(body.mode||'token').slice(0,32);
+      if(!provider||!value)return json({error:'provider and value required'},400);
+      const {uid,isNew}=getOrCreateUid(req);
+      await ensureSchema(env).catch(()=>{});
+      if(env.DB){
+        const enc=await encryptVaultToken(vaultSeed(env,uid),JSON.stringify({value,mode,savedAt:Date.now()}));
+        await env.DB.prepare(`INSERT INTO user_connections(uid,provider,token_enc,scopes,updated_at) VALUES(?,?,?,?,?)
+          ON CONFLICT(uid,provider) DO UPDATE SET token_enc=excluded.token_enc,scopes=excluded.scopes,updated_at=excluded.updated_at`)
+          .bind(uid,provider,enc,mode,Date.now()).run().catch(()=>{});
+      }
+      const h=new Headers({'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS});
+      h.append('set-cookie',`emperor_conn_${provider}=1; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000`);
+      if(isNew)h.append('set-cookie',uidCookieHeader(uid));
+      return new Response(JSON.stringify({ok:true,connected:provider,mode}),{status:200,headers:h});
     }
 
     if(req.method==='POST'&&url.pathname==='/api/pachat/webhook'){
@@ -950,14 +1019,14 @@ export default{
       if(!safeUrl)return json({ok:false,error:'public https url required'},400);
       if(!env.BROWSER)return json({ok:false,reason:'browser_unavailable',error:'Cloud Chrome binding is not active.'},503);
       try{
-        const session=await env.BROWSER.acquire({keepAlive:300000,targets:true});
+        const session=await env.BROWSER.acquire({keepAlive:600000,targets:true});
         const sessionId=session.sessionId;
         let pageTarget=Array.isArray(session.targets)?session.targets.find(t=>t.type==='page'):null;
         if(!pageTarget&&env.BROWSER.devtools?.newTarget){
           pageTarget=await env.BROWSER.devtools.newTarget(sessionId,safeUrl);
         }
         const targetId=pageTarget?.id;
-        const conn=await env.BROWSER.connectSession(sessionId,targetId?{targetId}:undefined);
+        const conn=await env.BROWSER.connectSession(sessionId);
         const socket=await openCdpSocket(conn.webSocket);
         try{
           await sendCdpCommand(socket,'Page.enable').catch(()=>{});
@@ -985,12 +1054,12 @@ export default{
       }
     }
     if(url.pathname==='/api/browser/cdp'&&req.method==='POST'){
-      const {sessionId='',targetId='',action='refresh',x=0,y=0,text='',deltaY=360,url:navUrl='',goal='',lang='ar'}=await req.json().catch(()=>({}));
-      if(!sessionId)return json({ok:false,error:'sessionId required'},400);
+      const {sessionId='',targetId='',action='refresh',x=0,y=0,text='',deltaY=360,url:navUrl='',currentUrl='',goal='',lang='ar'}=await req.json().catch(()=>({}));
+      if(!sessionId&&!currentUrl&&!navUrl)return json({ok:false,error:'sessionId or url required'},400);
       if(!env.BROWSER)return json({ok:false,reason:'browser_unavailable',error:'Cloud Chrome binding is not active.'},503);
       try{
-        const conn=await env.BROWSER.connectSession(sessionId,targetId?{targetId}:undefined);
-        const socket=await openCdpSocket(conn.webSocket);
+        const rec=await connectOrRecoverBrowser(env,sessionId,targetId,currentUrl||navUrl||'https://www.google.com');
+        const socket=rec.socket;
         let aiAction=null;
         try{
           if(action==='click'){
@@ -1060,7 +1129,7 @@ Elements: ${JSON.stringify(elems.map(e=>({id:e.id,tag:e.tag,type:e.type,text:e.t
             }
           }
           const state=await cdpCaptureState(socket);
-          return json({ok:true,...state,aiAction});
+          return json({ok:true,...state,aiAction,sessionId:rec.sessionId,targetId:rec.targetId,recovered:rec.recovered,liveViewUrl:rec.liveViewUrl||undefined});
         }finally{
           try{socket.close()}catch{}
         }
