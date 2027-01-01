@@ -246,12 +246,12 @@ export function detectExternalAction(text) {
 export function detectImageIntent(text) {
   const s = String(text || '').trim();
   if (!s || /^(ما هي|ما هو|اشرح|كيف أعمل|what is|explain)/i.test(s)) return null;
-  const re = /^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|اعمل|سوي|أعطني|اعطني|إعلان|اعلان|generate|create|draw|make)\s+(لي\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|an?\s+image|a\s+photo|picture|logo|poster)/i;
+  const re = /^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|اعمل|سوي|أعطني|اعطني|اعطيني|أريد|اريد|أبغى|ابغى|عايز|بدي|إعلان|اعلان|generate|create|draw|make|give\s+me|i\s+want)\s+(لي\s+)?(توليد\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|رسمة|an?\s+image|a\s+photo|a\s+picture|picture|logo|poster)/i;
   if (re.test(s)) return s.replace(re, '').replace(/^(لـ|ل|عن|من|of|for)\s*/i, '').trim() || s;
   if (/^(صورة|صوره|بوستر|شعار|غلاف)\s+(.{3,})/i.test(s)) {
-    return s.replace(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(لـ|ل|عن)?\s*/i, '').trim() || s;
+    return s.replace(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(لـ|ل|عن|من)?\s*/i, '').trim() || s;
   }
-  if (/(إعلان صورة|اعلان صورة|توليد صورة|توليد صوره|مع صورة|مع صوره|ولد لي صورة|ارسم لي|صمم لي|image of|draw me|with an? image|generate an? image)/i.test(s)) {
+  if (/(إعلان صورة|اعلان صورة|توليد صورة|توليد صوره|أريد صورة|اريد صورة|أريد صوره|اريد صوره|ابغى صورة|عايز صورة|مع صورة|مع صوره|ولد لي صورة|ارسم لي|صمم لي|image of|draw me|with an? image|generate an? image|want an? image)/i.test(s)) {
     return s;
   }
   return null;
@@ -271,7 +271,7 @@ export function detectTaskIntent(text) {
 
 export function detectVisitIntent(text) {
   const s = String(text || '').trim();
-  const verb = /(قم بزيارة|زيارة|زور|زر|ادخل|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
+  const verb = /(قم بزيارة|زيارة|زور|زر|ادخل|إفتح|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
   const urlMatch = s.match(/https?:\/\/[^\s]+/i);
   if (urlMatch && (verb.test(s) || s.trim() === urlMatch[0])) {
     return { url: urlMatch[0].replace(/[.,،؛!?)]+$/, ''), goal: s };
@@ -282,22 +282,21 @@ export function detectVisitIntent(text) {
     return { url: 'https://' + clean, goal: s };
   }
   const known = [
-    ['youtube', 'https://www.youtube.com'],
-    ['يوتيوب', 'https://www.youtube.com'],
-    ['google', 'https://www.google.com'],
-    ['جوجل', 'https://www.google.com'],
-    ['قوقل', 'https://www.google.com'],
-    ['github', 'https://github.com'],
-    ['جيتهاب', 'https://github.com'],
-    ['cloudflare', 'https://dash.cloudflare.com'],
-    ['كلاودفلير', 'https://dash.cloudflare.com'],
-    ['facebook', 'https://www.facebook.com'],
-    ['فيسبوك', 'https://www.facebook.com'],
+    [/youtube|يو\s*تيوب/i, 'https://www.youtube.com'],
+    [/google|جو\s*جل|قو\s*قل/i, 'https://www.google.com'],
+    [/github|جيت\s*هاب|غيت\s*هاب/i, 'https://github.com'],
+    [/cloudflare|كلاود\s*فلير/i, 'https://dash.cloudflare.com'],
+    [/facebook|فيس\s*بوك|الفيس\s*بوك/i, 'https://www.facebook.com'],
+    [/instagram|انست[غق]رام|إنست[غق]رام/i, 'https://www.instagram.com'],
+    [/tiktok|تيك\s*توك/i, 'https://www.tiktok.com'],
+    [/twitter|تويتر|\bx\.com\b/i, 'https://x.com'],
+    [/whatsapp|واتس\s*اب/i, 'https://web.whatsapp.com'],
+    [/telegram|تي?لي\s*غرام|تلجرام/i, 'https://web.telegram.org'],
+    [/wikipedia|ويكيبيديا/i, 'https://ar.wikipedia.org'],
   ];
   if (verb.test(s)) {
-    const low = s.toLowerCase();
-    for (const [k, u] of known) {
-      if (low.includes(k)) return { url: u, goal: s };
+    for (const [re, u] of known) {
+      if (re.test(s)) return { url: u, goal: s };
     }
   }
   return null;

@@ -1,4 +1,4 @@
-const C='emperor-v14-react-agent';
+const C='emperor-v15-pro';
 try{importScripts('/scram/controller.sw.js')}catch{}
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','styles.css','app.js','icon.svg'])))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

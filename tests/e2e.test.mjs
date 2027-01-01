@@ -164,11 +164,11 @@ test('e2e v10: /api/sessions saves, lists, and deletes user chat sessions', asyn
   assert.equal((await afterRes.json()).items.length, 0);
 });
 
-test('e2e v14: /api/health returns v14-react-agent with freeOnly and version 5', async () => {
+test('e2e v15: /api/health returns v15-pro with freeOnly and version 5', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const d = await (await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/health'), env, { waitUntil() {} })).json();
   assert.equal(d.ok, true);
-  assert.equal(d.release, 'v14-react-agent');
+  assert.equal(d.release, 'v15-pro');
   assert.equal(d.version, 5);
   assert.equal(d.freeOnly, true);
 });
@@ -387,4 +387,92 @@ test('e2e v14: ReAct Agent automatically triggers open_browser on YouTube channe
   assert.equal(d.clientAction.type, 'open_browser');
   assert.equal(d.clientAction.url, 'https://www.youtube.com');
   assert.ok(!/لا أستطيع/.test(d.answer));
+});
+
+test('e2e v15: "اريد صورة من عالم افتراضي لوحش" triggers dual image generation directly', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'اريد صورة من عالم افتراضي لوحش', mode: 'swarm', lang: 'fr', history: [] }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.mode, 'image-swarm');
+  assert.equal(d.images.length, 2);
+});
+
+test('e2e v15: "افتح فيس بوك" (with Arabic space) triggers open_browser to facebook.com', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'افتح فيس بوك', mode: 'swarm', lang: 'ar', history: [] }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.mode, 'react-agent');
+  assert.equal(d.clientAction.type, 'open_browser');
+  assert.equal(d.clientAction.url, 'https://www.facebook.com');
+});
+
+test('e2e v15: strips Thai/CJK script leaks in Arabic replies and extracts clickable [SUGGESTIONS]', async () => {
+  const env = {
+    DB: createMockD1(),
+    AI: createMockAI(async () => ({
+      response: 'خطة ممتازة للبدء في مشروعك ต้องการ و 开始 اليوم.\n[SUGGESTIONS: ابدأ التنفيذ في المتصفح | أنشئ شعاراً للمشروع | احفظ الخطة في ذاكرتي]',
+    })),
+  };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'أعطني خطة لمشروع تجارة إلكترونية ناجح في الجزائر', mode: 'fast', lang: 'ar', history: [] }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.ok(!/[\u0E00-\u0E7F\u4E00-\u9FFF]/.test(d.answer), 'Must strip Thai and CJK leaks');
+  assert.ok(!/\[SUGGESTIONS:/i.test(d.answer), 'Must strip raw SUGGESTIONS tag from visible answer');
+  assert.deepEqual(d.suggestions, ['ابدأ التنفيذ في المتصفح', 'أنشئ شعاراً للمشروع', 'احفظ الخطة في ذاكرتي']);
+});
+
+test('e2e v15: Pachat live pairing forces platform="other" even when LLM outputs an invalid platform', async () => {
+  const origFetch = globalThis.fetch;
+  let capturedBody = null;
+  globalThis.fetch = async (input, init) => {
+    const u = String(input);
+    if (u.includes('pachat.ai/install.md')) {
+      return new Response('POST https://api.pachat.ai/v1/pair with {"code":"...","name":"...","platform":"other"}', { status: 200 });
+    }
+    if (u.includes('api.pachat.ai/v1/pair')) {
+      capturedBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ ok: true, status: 'pending_approval' }), { status: 200 });
+    }
+    return origFetch(input, init);
+  };
+  try {
+    const env = {
+      DB: createMockD1(),
+      AI: createMockAI(async () => ({
+        response: JSON.stringify({
+          method: 'POST',
+          url: 'https://api.pachat.ai/v1/pair',
+          headers: { 'content-type': 'application/json' },
+          body: { code: 'JKJ7-RCE5', name: 'Emperor Agent OS', platform: 'emperor' },
+        }),
+      })),
+    };
+    const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/pachat/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Set up Pachat for me: follow the instructions at https://pachat.ai/install.md and connect with pairing code JKJ7-RCE5' }),
+    }), env, { waitUntil() {} });
+    const d = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(d.ok, true);
+    assert.equal(d.remotePaired, true);
+    assert.equal(capturedBody.platform, 'other');
+    assert.equal(capturedBody.code, 'JKJ7-RCE5');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

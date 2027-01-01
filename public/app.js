@@ -188,8 +188,33 @@ function addAnswer(text,data={}){
     row.append(b);
   }
   d.append(row);
+  if(Array.isArray(data.suggestions)&&data.suggestions.length){
+    const chips=document.createElement('div');
+    chips.className='smart-chips';
+    for(const sug of data.suggestions.slice(0,3)){
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='smart-chip';
+      btn.textContent=sug;
+      btn.onclick=()=>runTextTask(sug);
+      chips.append(btn);
+    }
+    d.append(chips);
+  }
   $('#thread').append(d);scrollThread();
   return d;
+}
+function notifyUser(title,body){
+  try{
+    const toast=document.createElement('div');
+    toast.className='emp-toast';
+    toast.textContent=body?(title+' — '+body):title;
+    document.body.appendChild(toast);
+    setTimeout(()=>toast.remove(),4200);
+    if('Notification' in window&&Notification.permission==='granted'){
+      new Notification(title,{body:body||''});
+    }
+  }catch{}
 }
 
 function addImageGallery(data){
@@ -616,10 +641,10 @@ function detectSocialAction(text){
 function detectImageRequest(text){
   const s=String(text||'').trim();
   if(!s||/^(ما هي|ما هو|اشرح|كيف أعمل|what is|explain)/i.test(s))return null;
-  const re=/^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|اعمل|سوي|أعطني|اعطني|إعلان|اعلان|generate|create|draw|make)\s+(لي\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|an?\s+image|a\s+photo|picture|logo|poster)/i;
+  const re=/^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|اعمل|سوي|أعطني|اعطني|اعطيني|أريد|اريد|أبغى|ابغى|عايز|بدي|إعلان|اعلان|generate|create|draw|make|give\s+me|i\s+want)\s+(لي\s+)?(توليد\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|رسمة|an?\s+image|a\s+photo|a\s+picture|picture|logo|poster)/i;
   if(re.test(s))return s.replace(re,'').replace(/^(لـ|ل|عن|من|of|for)\s*/i,'').trim()||s;
-  if(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(.{3,})/i.test(s))return s.replace(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(لـ|ل|عن)?\s*/i,'').trim()||s;
-  if(/(إعلان صورة|اعلان صورة|توليد صورة|توليد صوره|مع صورة|مع صوره|ولد لي صورة|ارسم لي|صمم لي|image of|draw me|with an? image|generate an? image)/i.test(s))return s;
+  if(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(.{3,})/i.test(s))return s.replace(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(لـ|ل|عن|من)?\s*/i,'').trim()||s;
+  if(/(إعلان صورة|اعلان صورة|توليد صورة|توليد صوره|أريد صورة|اريد صورة|أريد صوره|اريد صوره|ابغى صورة|عايز صورة|مع صورة|مع صوره|ولد لي صورة|ارسم لي|صمم لي|image of|draw me|with an? image|generate an? image|want an? image)/i.test(s))return s;
   return null;
 }
 function detectMemoryRequest(text){
@@ -642,16 +667,20 @@ function detectBrowserRequest(text){
     return {url:'https://'+domMatch[1].replace(/[.,،؛!?)]+$/,''),goal:s};
   }
   const known=[
-    ['youtube','https://www.youtube.com'],['يوتيوب','https://www.youtube.com'],
-    ['google','https://www.google.com'],['جوجل','https://www.google.com'],['قوقل','https://www.google.com'],
-    ['github','https://github.com'],['جيتهاب','https://github.com'],
-    ['cloudflare','https://dash.cloudflare.com'],['كلاودفلير','https://dash.cloudflare.com'],
-    ['facebook','https://www.facebook.com'],['فيسبوك','https://www.facebook.com'],
-    ['wikipedia','https://ar.wikipedia.org'],['ويكيبيديا','https://ar.wikipedia.org'],
+    [/youtube|يو\s*تيوب/i,'https://www.youtube.com'],
+    [/google|جو\s*جل|قو\s*قل/i,'https://www.google.com'],
+    [/github|جيت\s*هاب|غيت\s*هاب/i,'https://github.com'],
+    [/cloudflare|كلاود\s*فلير/i,'https://dash.cloudflare.com'],
+    [/facebook|فيس\s*بوك|الفيس\s*بوك/i,'https://www.facebook.com'],
+    [/instagram|انست[غق]رام|إنست[غق]رام/i,'https://www.instagram.com'],
+    [/tiktok|تيك\s*توك/i,'https://www.tiktok.com'],
+    [/twitter|تويتر|\bx\.com\b/i,'https://x.com'],
+    [/whatsapp|واتس\s*اب/i,'https://web.whatsapp.com'],
+    [/telegram|تي?لي\s*غرام|تلجرام/i,'https://web.telegram.org'],
+    [/wikipedia|ويكيبيديا/i,'https://ar.wikipedia.org'],
   ];
   if(verb.test(s)){
-    const low=s.toLowerCase();
-    for(const [k,u] of known)if(low.includes(k))return {url:u,goal:s};
+    for(const [re,u] of known)if(re.test(s))return {url:u,goal:s};
   }
   return null;
 }
@@ -719,7 +748,8 @@ function agentStatusLabel(action){
 async function runInlineBrowserTask(targetUrl,goal,opts={}){
   document.body.classList.add('has-thread');
   const card=document.createElement('div');
-  card.className='muse-browser '+(opts.startTakeover?'takeover':'compact');
+  card.className='muse-browser compact';
+  const placeholder=document.createComment('emperor-browser-slot');
   const domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
 
   let sessionId='';
@@ -727,9 +757,14 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
   let currentUrl=targetUrl;
   let liveViewUrl='';
   let viewport={width:900,height:640};
-  let takingOver=!!opts.startTakeover;
+  let takingOver=false;
+  let usingFallback=false;
   let busy=false;
   let stopped=false;
+
+  const lblReturn=lang==='ar'?'إرجاع للوكيل':(lang==='fr'?'Retour Agent':'Return to Agent');
+  const lblTake=lang==='ar'?'تولّي القيادة':(lang==='fr'?'Prendre la main':'Take Control');
+  const lblTab=lang==='ar'?'فتح في تبويب':(lang==='fr'?'Ouvrir onglet':'Open Tab');
 
   card.innerHTML=`
     <div class="muse-bar">
@@ -737,13 +772,17 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
         <span class="muse-dot"></span>
         <span class="muse-url" data-role="url">${esc(domain)}</span>
       </div>
-      <span class="muse-state" data-role="modeTag">${takingOver?(lang==='ar'?'القيادة بيدك':'You are in control'):(lang==='ar'?'الوكيل يقود المتصفح':'Agent Driving')}</span>
+      <div class="muse-bar-acts">
+        <span class="muse-state" data-role="modeTag">${lang==='ar'?'الوكيل يقود المتصفح':'Agent Driving'}</span>
+        <a class="muse-btn" data-role="extLink" href="${esc(targetUrl)}" target="_blank" rel="noopener">${esc(lblTab)}</a>
+        <button type="button" class="muse-btn primary muse-top-back" data-act="topBack">${esc(lblReturn)}</button>
+      </div>
     </div>
     <div class="cloud-screen-wrap" data-role="wrap">
-      <img class="cloud-screen" data-role="screen" alt="${esc(domain)}">
+      <img class="cloud-screen" data-role="screen" alt="">
       <div class="cloud-loading" data-role="loader">${agentStatusLabel('work')}</div>
     </div>
-    <div class="cloud-type-bar ${takingOver?'':'hidden'}" data-role="typeBar">
+    <div class="cloud-type-bar hidden" data-role="typeBar">
       <input type="text" class="cloud-type-input" data-role="typeInput" placeholder="${lang==='ar'?'اكتب هنا واضغط إرسال للتفاعل مع الموقع...':'Type here and press Send...'}">
       <button type="button" class="muse-btn primary" data-act="sendType">${lang==='ar'?'إرسال':'Send'}</button>
     </div>
@@ -752,7 +791,7 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
         <span class="muse-dot live" data-role="sdot"></span>
         <span class="agent-status-text" data-role="status">${agentStatusLabel('work')}</span>
       </div>
-      <button type="button" class="muse-btn primary" data-act="toggleControl">${takingOver?(lang==='ar'?'إرجاع للوكيل':'Return to Agent'):(lang==='ar'?'تولّي القيادة':'Take Control')}</button>
+      <button type="button" class="muse-btn primary" data-act="toggleControl">${esc(lblTake)}</button>
     </div>`;
 
   $('#thread').append(card);
@@ -760,6 +799,7 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
 
   const dot=card.querySelector('.muse-dot');
   const urlEl=card.querySelector('[data-role="url"]');
+  const extLink=card.querySelector('[data-role="extLink"]');
   const modeTag=card.querySelector('[data-role="modeTag"]');
   const wrap=card.querySelector('[data-role="wrap"]');
   const screen=card.querySelector('[data-role="screen"]');
@@ -768,6 +808,7 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
   const typeInput=card.querySelector('[data-role="typeInput"]');
   const statusEl=card.querySelector('[data-role="status"]');
   const toggleBtn=card.querySelector('[data-act="toggleControl"]');
+  const topBackBtn=card.querySelector('[data-act="topBack"]');
 
   const setStatus=(txt)=>{statusEl.textContent=txt};
   const setLoading=(on,txt)=>{
@@ -779,9 +820,73 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
     if(d.sessionId)sessionId=d.sessionId;
     if(d.targetId)targetId=d.targetId;
     if(d.liveViewUrl)liveViewUrl=d.liveViewUrl;
-    if(d.frame)screen.src=d.frame;
-    if(d.url){currentUrl=d.url;urlEl.textContent=d.url.replace(/^https?:\/\//,'').slice(0,48)}
+    if(d.frame&&String(d.frame).startsWith('data:image/'))screen.src=d.frame;
+    if(d.url){
+      currentUrl=d.url;
+      urlEl.textContent=d.url.replace(/^https?:\/\//,'').slice(0,48);
+      extLink.href=d.url;
+    }
     dot.classList.add('live');
+  };
+
+  const restoreToThread=()=>{
+    card.classList.remove('takeover');
+    card.classList.add('compact');
+    if(placeholder.parentNode){
+      placeholder.parentNode.insertBefore(card,placeholder);
+      placeholder.remove();
+    }
+  };
+
+  const setTakeoverState=(on)=>{
+    takingOver=!!on;
+    if(takingOver){
+      if(card.parentNode!==document.body&&card.parentNode){
+        card.parentNode.insertBefore(placeholder,card);
+        document.body.appendChild(card);
+      }
+      card.classList.add('takeover');
+      card.classList.remove('compact');
+    }else{
+      restoreToThread();
+    }
+    typeBar.classList.toggle('hidden',!takingOver||usingFallback);
+    modeTag.textContent=takingOver?(lang==='ar'?'القيادة بيدك':'You are in control'):(lang==='ar'?'الوكيل يقود المتصفح':'Agent Driving');
+    toggleBtn.textContent=takingOver?lblReturn:lblTake;
+    if(takingOver){
+      setStatus(usingFallback
+        ?(lang==='ar'?'المتصفح الافتراضي مفتوح بملء الشاشة — اضغط إرجاع للوكيل بالأعلى للعودة':'Virtual browser fullscreen — tap Return to Agent above to go back')
+        :(lang==='ar'?'انقر على أي مكان في الصفحة أو اكتب بالأسفل':'Tap anywhere on the page or type below'));
+    }else if(!usingFallback){
+      setStatus(agentStatusLabel('work'));
+      runAutonomousLoop();
+    }else{
+      setStatus(lang==='ar'?'المتصفح الافتراضي جاهز — اضغط تولّي القيادة للتكبير':'Virtual browser ready — tap Take Control to expand');
+    }
+    scrollThread();
+  };
+
+  const mountVirtualFallback=(reasonMsg)=>{
+    usingFallback=true;
+    setLoading(false);
+    screen.removeAttribute('src');
+    let iframe=wrap.querySelector('.scram-frame');
+    if(!iframe){
+      iframe=document.createElement('iframe');
+      iframe.className='scram-frame';
+      iframe.setAttribute('sandbox','allow-scripts allow-forms allow-same-origin allow-popups');
+      wrap.appendChild(iframe);
+    }
+    // Seamless Same-Origin Virtual Browser (zero daily quota limit)
+    iframe.src='/api/browser/view?url='+encodeURIComponent(currentUrl);
+    dot.classList.add('live');
+    typeBar.classList.add('hidden');
+    setStatus(lang==='ar'
+      ?'تم التبديل تلقائياً للمتصفح الافتراضي السريع (بدون حد يومي) — اضغط تولّي القيادة للتكبير'
+      :'Switched automatically to Fast Virtual Browser (unlimited) — tap Take Control to expand');
+    if(reasonMsg&&/429|limit|quota/i.test(reasonMsg)){
+      notifyUser(lang==='ar'?'تم تفعيل المتصفح الافتراضي':'Virtual Browser Active',lang==='ar'?'انتهت حصة Chrome السحابي اليومية فتم التبديل تلقائياً للمتصفح البديل.':'Switched to unlimited virtual browser.');
+    }
   };
 
   const finishAndHide=(summaryText)=>{
@@ -790,17 +895,18 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
       fetch('/api/browser/close',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId})}).catch(()=>{});
       sessionId='';
     }
-    card.classList.remove('takeover');
+    restoreToThread();
     card.classList.add('auto-hidden');
     if(summaryText){
       addAnswer(summaryText,{});
       history.push({role:'assistant',content:summaryText});
       persistCurrentSession();
+      notifyUser(lang==='ar'?'أتمّ الوكيل المهمة':'Agent Completed Task',summaryText.slice(0,90));
     }
   };
 
   const sendCdp=async(payload,label)=>{
-    if(busy)return null;
+    if(busy||usingFallback)return null;
     setLoading(true,label||agentStatusLabel(payload.action||'work'));
     try{
       const r=await fetch('/api/browser/cdp',{
@@ -813,6 +919,10 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
         applyState(d);
         return d;
       }
+      if(r.status===429||/429|limit|quota/i.test(String(d.error||''))){
+        mountVirtualFallback(d.error||'429');
+        return null;
+      }
       setStatus(d.error||(lang==='ar'?'تعذر تنفيذ الخطوة':'Step failed'));
       return null;
     }catch(e){
@@ -824,14 +934,14 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
   };
 
   const runAutonomousLoop=async()=>{
-    if(takingOver||stopped)return;
-    const isSimpleOpen=/^(افتح|ادخل|اذهب|زور|open|go to|visit|ouvre)\s+\S+$/i.test(String(goal||'').trim());
+    if(takingOver||stopped||usingFallback)return;
+    const isSimpleOpen=/^(افتح|إفتح|ادخل|اذهب|زور|open|go to|visit|ouvre)\s+\S+(\s+\S+)?$/i.test(String(goal||'').trim());
     if(isSimpleOpen){
       setStatus(lang==='ar'?'الموقع جاهز — اضغط تولّي القيادة للتفاعل أو اكتب مهمتك للوكيل':'Site ready — tap Take Control or give the agent a task');
       return;
     }
     for(let step=0;step<5;step++){
-      if(takingOver||stopped)return;
+      if(takingOver||stopped||usingFallback)return;
       setStatus(lang==='ar'?`الوكيل يقرأ الصفحة وينفذ الخطوة ${step+1}...`:`Agent analyzing & executing step ${step+1}...`);
       const d=await sendCdp({action:'ai_step',goal:goal||targetUrl,lang},agentStatusLabel('work'));
       if(!d||!d.aiAction)return;
@@ -845,8 +955,9 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
         const label=/password|كلمة مرور|تسجيل|login|sign/i.test(String(act.reason||''))
           ?(lang==='ar'?'التسجيل / تسجيل الدخول':'Sign In / Registration')
           :(lang==='ar'?'تنفيذ هذا الإجراء':'Execute this action');
+        notifyUser(lang==='ar'?'الوكيل يطلب موافقتك':'Approval Needed',label);
         showAgentApprovalCard(label,act.reason||'',()=>{
-          if(!takingOver)toggleControl();
+          if(!takingOver)setTakeoverState(true);
         },()=>{
           setStatus(lang==='ar'?'تم رفض الإجراء بناءً على طلبك.':'Action rejected by user.');
         });
@@ -858,26 +969,13 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
     setStatus(lang==='ar'?'الوكيل أنهى الجولة — يمكنك تولّي القيادة أو إعطاؤه أمراً جديداً':'Agent paused — tap Take Control or send next instruction');
   };
 
-  const toggleControl=()=>{
-    takingOver=!takingOver;
-    card.classList.toggle('takeover',takingOver);
-    card.classList.toggle('compact',!takingOver);
-    typeBar.classList.toggle('hidden',!takingOver);
-    modeTag.textContent=takingOver?(lang==='ar'?'القيادة بيدك — انقر واكتب بحرية':'You are in control'):(lang==='ar'?'الوكيل يقود المتصفح':'Agent Driving');
-    toggleBtn.textContent=takingOver?(lang==='ar'?'إرجاع للوكيل':'Return to Agent'):(lang==='ar'?'تولّي القيادة':'Take Control');
-    if(takingOver){
-      setStatus(lang==='ar'?'انقر على أي مكان في الصفحة أو اكتب في الشريط بالأعلى':'Tap anywhere on the page or type below');
-    }else{
-      setStatus(agentStatusLabel('work'));
-      runAutonomousLoop();
-    }
-    scrollThread();
-  };
+  toggleBtn.onclick=()=>setTakeoverState(!takingOver);
+  topBackBtn.onclick=()=>setTakeoverState(false);
 
-  toggleBtn.onclick=toggleControl;
+  if(opts.startTakeover)setTakeoverState(true);
 
   screen.onclick=(ev)=>{
-    if(!takingOver||busy)return;
+    if(!takingOver||busy||usingFallback)return;
     const rect=screen.getBoundingClientRect();
     if(!rect.width||!rect.height)return;
     const rx=(ev.clientX-rect.left)/rect.width;
@@ -900,17 +998,16 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
   card.querySelector('[data-act="sendType"]').onclick=doType;
   typeInput.onkeydown=(e)=>{if(e.key==='Enter'){e.preventDefault();doType()}};
 
-  // Start real Cloud Chrome session
+  // Start real Cloud Chrome session (with automatic seamless fallback to Virtual Browser on 429/error)
   try{
     const r=await fetch('/api/browser/session',{
       method:'POST',
       headers:{'content-type':'application/json'},
       body:JSON.stringify({url:targetUrl})
     });
-    const d=await r.json();
+    const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.ok){
-      setLoading(false);
-      setStatus(d.error||(lang==='ar'?'تعذر فتح المتصفح السحابي':'Could not open Cloud Chrome'));
+      mountVirtualFallback(d.error||('HTTP '+r.status));
       return;
     }
     if(d.viewport)viewport=d.viewport;
@@ -918,8 +1015,7 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
     setLoading(false);
     if(!takingOver)await runAutonomousLoop();
   }catch(e){
-    setLoading(false);
-    setStatus(String(e?.message||e));
+    mountVirtualFallback(String(e?.message||e));
   }
 }
 
@@ -1082,6 +1178,8 @@ async function send(){
       await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:taskReq.slice(0,48),prompt:taskReq,schedule:'daily'})});
       const msg=t().taskSaved+taskReq;
       addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();
+      if('Notification' in window&&Notification.permission==='default'){Notification.requestPermission().catch(()=>{})}
+      notifyUser(lang==='ar'?'تمت برمجة المهمة':'Task Scheduled',taskReq.slice(0,80));
     }catch{addAnswer(t().err,{})}
     return;
   }

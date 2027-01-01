@@ -109,8 +109,11 @@ async function cacheGet(env,ctx,key){
 async function cachePut(env,key,entry,mode,lang){
   if(memCache.size>300)memCache.clear();
   memCache.set(key,entry);
-  const jobs=[caches.default.put(cacheRequest(key),
-    new Response(JSON.stringify(entry),{headers:{'content-type':'application/json','cache-control':`public, max-age=${CACHE_TTL_SEC}`}})).catch(()=>{})];
+  const jobs=[];
+  if(typeof caches!=='undefined'&&caches.default){
+    jobs.push(caches.default.put(cacheRequest(key),
+      new Response(JSON.stringify(entry),{headers:{'content-type':'application/json','cache-control':`public, max-age=${CACHE_TTL_SEC}`}})).catch(()=>{}));
+  }
   if(env.DB)jobs.push(env.DB.prepare(`INSERT INTO answers(cache_key,answer,mode,lang,model,hits,created_at,expires_at)
     VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(cache_key) DO UPDATE SET answer=excluded.answer,model=excluded.model,expires_at=excluded.expires_at`)
     .bind(key,entry.answer,mode,lang,entry.model||'',Date.now(),Date.now()+CACHE_TTL_SEC*1000).run().catch(()=>{}));
@@ -135,14 +138,16 @@ async function workersAI(env,messages,maxTokens,preferredTier,stats){
 async function callModel(env,messages,maxTokens,tier,stats){
   return await workersAI(env,messages,maxTokens,tier,stats);
 }
-const SYSTEM=lang=>`You are Emperor (الإمبراطور), a true autonomous, intelligent executive AI agent.
-Always reply strictly in language code "${lang}" matching the user's message.
+const SYSTEM=lang=>`You are Emperor (الإمبراطور), a deeply intelligent, proactive, autonomous executive AI agent.
+Always reply strictly in language code "${lang}" matching the user's message — NEVER mix in Chinese, Thai, or foreign scripts.
 Operating principles:
-- Behave as an independent, proactive agent — not a passive chatbot. Break down long or multi-step goals, verify how to accomplish them, analyze pages/data/images thoroughly, and drive toward concrete results.
-- Use any saved user memory provided in context seamlessly.
-- For multi-step or operational tasks, clearly report: where you reached, whether it succeeded or paused, any obstacle encountered, and a concrete alternative strategy if blocked.
+- Understand the user's true intent silently even with typos, Arabic dialects, or shorthand. Never lecture or give generic textbook lists when you can deliver concrete, tailored results immediately.
+- Behave as an independent executive agent: plan multi-step goals, use saved user memory seamlessly, verify how to accomplish tasks, report where you reached, any obstacle, and smart alternatives.
 - Before irreversible actions (registration, publishing, sending, deleting, modifying accounts), explicitly ask the user for approval.
-- Never list internal model names or raw backend plumbing unless the user specifically asks.`;
+- Never mention internal model names or backend plumbing unless asked.
+- End every substantive reply with one single line in the exact format:
+[SUGGESTIONS: short actionable next step 1 | short actionable next step 2 | short actionable next step 3]
+written in "${lang}" so the user can click any suggestion to execute it immediately.`;
 
 async function patternHint(env,patternKey,category){
   let hitsCount=0;
@@ -279,8 +284,20 @@ async function swarmStats(env){
 // ---- Dual Keyless Watermark-Free Image Generation (Workers AI FLUX.1 + Pollinations nologo) ----
 function cleanModelText(text,lang){
   let s=String(text||'').replace(/<think>[\s\S]*?<\/think>/gi,'').trim();
-  if(lang==='ar')s=s.replace(/[\u4E00-\u9FFF\u3400-\u4DBF]+/g,'').replace(/\s{2,}/g,' ').trim();
+  if(lang==='ar'){
+    s=s.replace(/[\u4E00-\u9FFF\u3400-\u4DBF\u0E00-\u0E7F\uAC00-\uD7AF\u0400-\u04FF\u0900-\u097F]+/g,'')
+       .replace(/[ \t]{2,}/g,' ')
+       .trim();
+  }
   return s;
+}
+function extractSuggestions(text){
+  const raw=String(text||'');
+  const m=raw.match(/\[SUGGESTIONS:\s*([^\]]+)\]/i);
+  if(!m)return {text:raw.trim(),suggestions:[]};
+  const suggestions=m[1].split('|').map(x=>x.trim()).filter(x=>x.length>=3&&x.length<=90).slice(0,3);
+  const cleaned=raw.replace(m[0],'').trim();
+  return {text:cleaned,suggestions};
 }
 async function enhanceImagePrompt(env,rawPrompt){
   const p=String(rawPrompt||'').trim().slice(0,600);
@@ -487,7 +504,8 @@ async function connectOrRecoverBrowser(env,sessionId,targetId,fallbackUrl){
   const session=await env.BROWSER.acquire({keepAlive:600000,targets:true});
   const newSid=session.sessionId;
   let pageTarget=Array.isArray(session.targets)?session.targets.find(t=>t.type==='page'):null;
-  const safeFallback=safePublicHttps(fallbackUrl||'https://www.google.com')||'https://www.google.com';
+  const safeFbObj=safePublicHttps(fallbackUrl||'https://www.google.com');
+  const safeFallback=safeFbObj?safeFbObj.href:'https://www.google.com';
   if(!pageTarget&&env.BROWSER.devtools?.newTarget){
     pageTarget=await env.BROWSER.devtools.newTarget(newSid,safeFallback);
   }
@@ -566,12 +584,13 @@ async function cdpExtractElements(socket){
 }
 
 
-// --- v14 True ReAct Agent Brain + Real Live Pachat Protocol Execution ---
+// --- v15 True ReAct Agent Brain + Real Live Pachat Protocol Execution (platform: 'other' enforced) ---
 async function executeRealPachatPairing(env,installUrl,pairingCode,origin){
-  const safeInstall=safePublicHttps(installUrl||'https://pachat.ai/install.md')||'https://pachat.ai/install.md';
+  const safeInstallObj=safePublicHttps(installUrl||'https://pachat.ai/install.md');
+  const safeInstall=safeInstallObj?safeInstallObj.href:'https://pachat.ai/install.md';
   let docText='';
   try{
-    const r=await fetch(safeInstall,{headers:{'user-agent':'Emperor-Agent-OS/14.0'}});
+    const r=await fetch(safeInstall,{headers:{'user-agent':'Emperor-Agent-OS/15.0'}});
     if(r.ok)docText=(await r.text()).slice(0,8000);
   }catch{}
   const inboundWebhook=`${origin}/api/pachat/webhook`;
@@ -585,7 +604,9 @@ async function executeRealPachatPairing(env,installUrl,pairingCode,origin){
 Extract the EXACT HTTP pairing endpoint, method, headers, and JSON body from the documentation.
 Return ONLY valid JSON:
 {"method":"POST","url":"https://...","headers":{"content-type":"application/json"},"body":{...}}
-Use agent name "Emperor Agent OS", pairing code "${pairingCode}", and webhook/callback "${inboundWebhook}" if requested by the doc.`},
+IMPORTANT:
+- ALWAYS set "platform": "other" in the JSON body (never invent a custom platform name).
+- Use agent name "Emperor Agent OS", pairing code "${pairingCode}", and webhook/callback "${inboundWebhook}" if requested by the doc.`},
         {role:'user',content:`Pairing code: ${pairingCode}
 
 install.md:
@@ -597,19 +618,31 @@ ${docText}`}
         const targetApi=safePublicHttps(reqSpec.url||'');
         if(targetApi){
           remoteResult.attempted=true;
-          remoteResult.endpoint=targetApi;
-          const hdrs=new Headers({'content-type':'application/json','user-agent':'Emperor-Agent-OS/14.0'});
+          remoteResult.endpoint=targetApi.href;
+          const hdrs=new Headers({'content-type':'application/json','user-agent':'Emperor-Agent-OS/15.0'});
           if(reqSpec.headers&&typeof reqSpec.headers==='object'){
             for(const [k,v] of Object.entries(reqSpec.headers))hdrs.set(k,String(v));
           }
-          const resp=await fetch(targetApi,{
+          const payloadBody=(reqSpec.body&&typeof reqSpec.body==='object')?{...reqSpec.body}:{code:pairingCode,name:'Emperor Agent OS'};
+          payloadBody.platform='other';
+          let resp=await fetch(targetApi.href,{
             method:String(reqSpec.method||'POST').toUpperCase(),
             headers:hdrs,
-            body:reqSpec.body?JSON.stringify(reqSpec.body):undefined
+            body:JSON.stringify(payloadBody)
           });
+          let respText=(await resp.text()).slice(0,600);
+          if(!resp.ok&&/platform_invalid/i.test(respText)){
+            payloadBody.platform='other';
+            resp=await fetch(targetApi.href,{
+              method:String(reqSpec.method||'POST').toUpperCase(),
+              headers:hdrs,
+              body:JSON.stringify(payloadBody)
+            });
+            respText=(await resp.text()).slice(0,600);
+          }
           remoteResult.status=resp.status;
           remoteResult.ok=resp.ok;
-          remoteResult.response=(await resp.text()).slice(0,600);
+          remoteResult.response=respText;
         }
       }
     }catch(e){
@@ -629,21 +662,26 @@ async function reactAgentDecide(env,text,history,replyLang){
   // Check if user wants the agent to ACT in the browser (including follow-ups like "افعلها في المتصفح", "افتح المتصفح وقم بالمهمة")
   const recentCtx=(history||[]).slice(-4).map(h=>`${h.role}: ${String(h.content||'').slice(0,180)}`).join('\n');
   const combined=recentCtx+'\nuser: '+text;
-  const wantsBrowser=/(المتصفح|في المتصفح|افتح المتصفح|نفذ|ابدأ الآن|افعلها|قم بالمهمة|افتح قناة|انشئ قناة|أنشئ قناة|نشر فيديوهات|open browser|do it in browser|start now|create.*channel)/i.test(text);
+  const siteVerb=/(افتح|إفتح|ادخل|زور|تصفح|اذهب\s+إلى|اذهب\s+الى|open|visit|browse|go\s+to)/i.test(text);
+  const mentionsSite=/(يو\s*تيوب|youtube|فيس\s*بوك|facebook|انست[غق]رام|إنست[غق]رام|instagram|تيك\s*توك|tiktok|تويتر|twitter|x\.com|جيت\s*هاب|غيت\s*هاب|github|كلاود\s*فلير|cloudflare|واتس\s*اب|whatsapp|تي?لي\s*غرام|telegram|جو\s*جل|قو\s*قل|google|ويكيبيديا|wikipedia)/i.test(text);
+  const wantsBrowser=(siteVerb&&mentionsSite)||/(المتصفح|في المتصفح|افتح المتصفح|نفذ|ابدأ الآن|افعلها|قم بالمهمة|افتح قناة|انشئ قناة|أنشئ قناة|نشر فيديوهات|open browser|do it in browser|start now|create.*channel)/i.test(text);
   if(wantsBrowser){
     let url='https://www.google.com';
-    if(/يوتيوب|youtube/i.test(combined))url='https://www.youtube.com';
-    else if(/فيسبوك|facebook/i.test(combined))url='https://www.facebook.com';
-    else if(/انستغرام|انستقرام|instagram/i.test(combined))url='https://www.instagram.com';
-    else if(/تيك توك|tiktok/i.test(combined))url='https://www.tiktok.com';
+    if(/يو\s*تيوب|youtube/i.test(combined))url='https://www.youtube.com';
+    else if(/فيس\s*بوك|facebook/i.test(combined))url='https://www.facebook.com';
+    else if(/انست[غق]رام|إنست[غق]رام|instagram/i.test(combined))url='https://www.instagram.com';
+    else if(/تيك\s*توك|tiktok/i.test(combined))url='https://www.tiktok.com';
     else if(/تويتر|twitter|x\.com/i.test(combined))url='https://x.com';
-    else if(/جيت هاب|github/i.test(combined))url='https://github.com';
-    else if(/كلاود فلير|cloudflare/i.test(combined))url='https://dash.cloudflare.com';
+    else if(/جيت\s*هاب|غيت\s*هاب|github/i.test(combined))url='https://github.com';
+    else if(/كلاود\s*فلير|cloudflare/i.test(combined))url='https://dash.cloudflare.com';
+    else if(/واتس\s*اب|whatsapp/i.test(combined))url='https://web.whatsapp.com';
+    else if(/تي?لي\s*غرام|telegram/i.test(combined))url='https://web.telegram.org';
+    else if(/ويكيبيديا|wikipedia/i.test(combined))url='https://ar.wikipedia.org';
     else{
       const mUrl=combined.match(/https?:\/\/[^\s)\]]+/i);
       if(mUrl)url=mUrl[0];
     }
-    const goalText=(text.length<35&&history&&history.length)?(String(history.filter(h=>h.role==='user').slice(-2)[0]?.content||text)+' — '+text):text;
+    const goalText=(text.length<35&&history&&history.length&&!mentionsSite)?(String(history.filter(h=>h.role==='user').slice(-2)[0]?.content||text)+' — '+text):text;
     return {tool:'open_browser',url,goal:goalText.slice(0,400)};
   }
   return {tool:'respond'};
@@ -763,7 +801,7 @@ export default{
         return new Response(JSON.stringify({code:'UNKNOWN',id:'error',message:String(e?.message||e)}),{status:502,headers:{'content-type':'application/json',...bareCors}});
       }
     }
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v14-react-agent',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v15-pro',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -1107,8 +1145,9 @@ export default{
     if(url.pathname==='/api/browser/session'&&req.method==='POST'){
       const {url:rawUrl=''}=await req.json().catch(()=>({}));
       const targetUrl=String(rawUrl||'https://www.google.com').trim();
-      const safeUrl=safePublicHttps(targetUrl);
-      if(!safeUrl)return json({ok:false,error:'public https url required'},400);
+      const safeUrlObj=safePublicHttps(targetUrl);
+      if(!safeUrlObj)return json({ok:false,error:'public https url required'},400);
+      const safeUrl=safeUrlObj.href;
       if(!env.BROWSER)return json({ok:false,reason:'browser_unavailable',error:'Cloud Chrome binding is not active.'},503);
       try{
         const session=await env.BROWSER.acquire({keepAlive:600000,targets:true});
@@ -1176,9 +1215,9 @@ export default{
             await sendCdpCommand(socket,'Runtime.evaluate',{expression:'history.back()'});
             await sleepMs(700);
           }else if(action==='navigate'){
-            const chk=validateSafeUrl(String(navUrl||''));
-            if(!chk.ok)return json({ok:false,error:chk.reason},400);
-            await sendCdpCommand(socket,'Page.navigate',{url:safeUrl});
+            const safeNav=safePublicHttps(String(navUrl||''));
+            if(!safeNav)return json({ok:false,error:'public https url required'},400);
+            await sendCdpCommand(socket,'Page.navigate',{url:safeNav.href});
             await sleepMs(1000);
           }else if(action==='ai_step'){
             const elems=await cdpExtractElements(socket);
@@ -1216,8 +1255,8 @@ Elements: ${JSON.stringify(elems.map(e=>({id:e.id,tag:e.tag,type:e.type,text:e.t
               await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseWheel',x:450,y:320,deltaX:0,deltaY:aiAction.value==='up'?-420:420});
               await sleepMs(400);
             }else if(aiAction.action==='navigate'&&aiAction.value){
-              const chk=validateSafeUrl(String(aiAction.value));
-              if(chk.ok){await sendCdpCommand(socket,'Page.navigate',{url:safeUrl});await sleepMs(1000)}
+              const safeNav=safePublicHttps(String(aiAction.value));
+              if(safeNav){await sendCdpCommand(socket,'Page.navigate',{url:safeNav.href});await sleepMs(1000)}
             }
           }
           const state=await cdpCaptureState(socket);
@@ -1401,7 +1440,11 @@ ${JSON.stringify(safeElems)}`;
         }
         const res=await runAgent(env,ctx,{message:text,mode,lang:replyLang,
           history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid});
-        if(res&&res.answer)res.answer=cleanModelText(res.answer,replyLang);
+        if(res&&res.answer){
+          const ext=extractSuggestions(cleanModelText(res.answer,replyLang));
+          res.answer=ext.text;
+          if(ext.suggestions.length)res.suggestions=ext.suggestions;
+        }
         return json(res);
       }
       catch(e){return json({error:'free_quota_unavailable',
