@@ -423,7 +423,7 @@ export default{
   },
   async fetch(req,env,ctx){
     const url=new URL(req.url);
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v6-studio',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v7-muse',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});

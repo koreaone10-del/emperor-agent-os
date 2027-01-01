@@ -264,10 +264,60 @@ export function detectTaskIntent(text) {
   return m ? m[1].trim() : null;
 }
 
+export function detectVisitIntent(text) {
+  const s = String(text || '').trim();
+  const verb = /(قم بزيارة|زيارة|زور|زر|ادخل|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
+  const urlMatch = s.match(/https?:\/\/[^\s]+/i);
+  if (urlMatch && (verb.test(s) || s.trim() === urlMatch[0])) {
+    return { url: urlMatch[0].replace(/[.,،؛!?)]+$/, ''), goal: s };
+  }
+  const domMatch = s.match(/\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|dz|fr|gg|me|tv|space|cloud|pages\.dev|workers\.dev)(?:\/[^\s]*)?)/i);
+  if (domMatch && (verb.test(s) || s.split(/\s+/).length <= 3)) {
+    const clean = domMatch[1].replace(/[.,،؛!?)]+$/, '');
+    return { url: 'https://' + clean, goal: s };
+  }
+  const known = [
+    ['youtube', 'https://www.youtube.com'],
+    ['يوتيوب', 'https://www.youtube.com'],
+    ['google', 'https://www.google.com'],
+    ['جوجل', 'https://www.google.com'],
+    ['قوقل', 'https://www.google.com'],
+    ['github', 'https://github.com'],
+    ['جيتهاب', 'https://github.com'],
+    ['cloudflare', 'https://dash.cloudflare.com'],
+    ['كلاودفلير', 'https://dash.cloudflare.com'],
+    ['facebook', 'https://www.facebook.com'],
+    ['فيسبوك', 'https://www.facebook.com'],
+  ];
+  if (verb.test(s)) {
+    const low = s.toLowerCase();
+    for (const [k, u] of known) {
+      if (low.includes(k)) return { url: u, goal: s };
+    }
+  }
+  return null;
+}
+
 export function parseHtmlForAgent(html, baseUrl) {
   const raw = String(html || '').slice(0, 260000);
   const title = (raw.match(/<title[^>]*>([\s\S]{1,200}?)<\/title>/i) || [])[1]?.replace(/\s+/g, ' ').trim() || baseUrl;
   const desc = (raw.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,400})["']/i) || [])[1]?.trim() || '';
+  const ogRaw = (raw.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']{1,500})["']/i)
+    || raw.match(/<meta[^>]+content=["']([^"']{1,500})["'][^>]+property=["']og:image["']/i) || [])[1]?.trim() || '';
+  let ogImage = '';
+  if (ogRaw) {
+    try {
+      const u = new URL(ogRaw, baseUrl).href;
+      if (u.startsWith('https://')) ogImage = u;
+    } catch {}
+  }
+  let domain = '';
+  let favicon = '';
+  try {
+    const b = new URL(baseUrl);
+    domain = b.hostname.replace(/^www\./, '');
+    favicon = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(b.hostname)}&sz=128`;
+  } catch {}
 
   const fields = [];
   const inputRe = /<(input|textarea|select)\b([^>]*)>/gi;
@@ -309,5 +359,5 @@ export function parseHtmlForAgent(html, baseUrl) {
     .trim()
     .slice(0, 1200);
 
-  return { title, description: desc, fields, buttons, links, excerpt };
+  return { title, description: desc, ogImage, favicon, domain, fields, buttons, links, excerpt };
 }

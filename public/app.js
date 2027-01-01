@@ -238,11 +238,230 @@ function detectTaskRequest(text){
 
 function detectBrowserRequest(text){
   const s=String(text||'').trim();
-  if(/(افتح المتصفح|متصفح لينيكس|افحص موقع|تصفح\s+https?:\/\/|open browser|linux browser|inspect\s+https?:\/\/)/i.test(s)){
-    const u=s.match(/https:\/\/[^\s]+/i);
-    return {url:u?u[0]:''};
+  const verb=/(قم بزيارة|زيارة|زور|زر|ادخل|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
+  const urlMatch=s.match(/https?:\/\/[^\s]+/i);
+  if(urlMatch&&(verb.test(s)||s===urlMatch[0])){
+    return {url:urlMatch[0].replace(/[.,،؛!?)]+$/,''),goal:s};
+  }
+  const domMatch=s.match(/\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|dz|fr|gg|me|tv|space|cloud|pages\.dev|workers\.dev)(?:\/[^\s]*)?)/i);
+  if(domMatch&&(verb.test(s)||s.split(/\s+/).length<=3)){
+    return {url:'https://'+domMatch[1].replace(/[.,،؛!?)]+$/,''),goal:s};
+  }
+  const known=[
+    ['youtube','https://www.youtube.com'],['يوتيوب','https://www.youtube.com'],
+    ['google','https://www.google.com'],['جوجل','https://www.google.com'],['قوقل','https://www.google.com'],
+    ['github','https://github.com'],['جيتهاب','https://github.com'],
+    ['cloudflare','https://dash.cloudflare.com'],['كلاودفلير','https://dash.cloudflare.com'],
+    ['facebook','https://www.facebook.com'],['فيسبوك','https://www.facebook.com'],
+  ];
+  if(verb.test(s)){
+    const low=s.toLowerCase();
+    for(const [k,u] of known)if(low.includes(k))return {url:u,goal:s};
+  }
+  if(/(افتح المتصفح|متصفح لينيكس|open browser|linux browser)/i.test(s)){
+    return {url:'https://www.google.com',goal:s};
   }
   return null;
+}
+
+function detectInlineLinkSetup(text){
+  const s=String(text||'').trim();
+  const u=s.match(/https:\/\/[^\s]+/i);
+  if(!u)return null;
+  if(/(متصفح لينيكس|linux browser|hf\.space)/i.test(s))return {kind:'linux',url:u[0]};
+  if(/(pachat|باشات|باتشات)/i.test(s))return {kind:'pachat',url:u[0]};
+  return null;
+}
+
+function detectInlineListRequest(text){
+  const s=String(text||'').trim();
+  if(/(ما هي ذاكرتي|اعرض ذاكرتي|ذاكرتي|my memory|show memory)/i.test(s))return 'memory';
+  if(/(اعرض مهامي|ما هي مهامي|مهامي المجدولة|my tasks|show tasks)/i.test(s))return 'tasks';
+  return null;
+}
+
+async function runInlineBrowserTask(targetUrl,goal){
+  document.body.classList.add('has-thread');
+  $('#send').disabled=true;
+  setOrb('thinking');
+  const card=document.createElement('div');
+  card.className='muse-browser';
+  const linuxUrl=localStorage.getItem('emperor_linux_browser_url')||'';
+  let domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
+  let takeover=false, expanded=false;
+
+  card.innerHTML=`
+    <div class="muse-bar">
+      <div class="muse-url-wrap">
+        <span class="muse-dot"></span>
+        <span class="muse-url">${esc(domain)}</span>
+      </div>
+      <span class="muse-state">${lang==='ar'?'الوكيل يتصفح الآن…':'Agent browsing…'}</span>
+    </div>
+    <div class="muse-stage">
+      ${linuxUrl
+        ? `<iframe class="locked" src="${esc(linuxUrl)}" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+           <span class="muse-overlay-tag">${lang==='ar'?'متصفح لينيكس مباشر · تحكم الوكيل':'Live Linux Browser · Agent Control'}</span>`
+        : `<div class="muse-hero-site">
+             <img class="muse-fav" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128" alt="">
+             <div class="muse-site-title">${esc(domain)}</div>
+             <div class="muse-site-sub">${lang==='ar'?'جارٍ الاتصال الآمن وقراءة الخانات والأزرار…':'Connecting safely and inspecting page fields…'}</div>
+           </div>`}
+    </div>
+    <div class="muse-steps">
+      <div class="muse-step" data-st="1"><span class="muse-step-mark"></span><span>${lang==='ar'?'فتح الاتصال الآمن بالموقع':'Opening secure connection to '+esc(domain)}</span></div>
+      <div class="muse-step" data-st="2"><span class="muse-step-mark"></span><span>${lang==='ar'?'فهم الخانات والأزرار والروابط':'Inspecting form fields, buttons, and links'}</span></div>
+      <div class="muse-step" data-st="3"><span class="muse-step-mark"></span><span>${lang==='ar'?'تجهيز خطة التنفيذ للتدخل أو المتابعة':'Preparing execution plan for takeover or continuation'}</span></div>
+    </div>
+    <div class="muse-plan" hidden></div>
+    <div class="muse-controls">
+      <div class="muse-ctrl-group">
+        <button type="button" class="muse-btn primary" data-act="takeover">${lang==='ar'?'تدخّل واستلم التحكم':'Take Over Control'}</button>
+        <button type="button" class="muse-btn" data-act="expand">${lang==='ar'?'توسيع النافذة':'Expand'}</button>
+        <button type="button" class="muse-btn" data-act="continue">${lang==='ar'?'إعادة للوكيل':'Hand Back'}</button>
+      </div>
+      <a class="muse-btn" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'فتح مباشر':'Open Site'}</a>
+    </div>`;
+
+  $('#thread').append(card);
+  scrollThread();
+
+  const dot=card.querySelector('.muse-dot');
+  const stateEl=card.querySelector('.muse-state');
+  const stage=card.querySelector('.muse-stage');
+  const planEl=card.querySelector('.muse-plan');
+  const takeBtn=card.querySelector('[data-act="takeover"]');
+  const expBtn=card.querySelector('[data-act="expand"]');
+  const contBtn=card.querySelector('[data-act="continue"]');
+
+  const markStep=n=>{const el=card.querySelector(`[data-st="${n}"]`);if(el)el.classList.add('done')};
+
+  takeBtn.onclick=()=>{
+    takeover=!takeover;
+    takeBtn.classList.toggle('takeover-on',takeover);
+    dot.className='muse-dot '+(takeover?'user':'live');
+    stateEl.textContent=takeover
+      ?(lang==='ar'?'تحكم المستخدم نشط':'User Control Active')
+      :(lang==='ar'?'الوكيل جاهز للمتابعة':'Agent Ready');
+    takeBtn.textContent=takeover
+      ?(lang==='ar'?'تحكمك نشط (اضغط للإنهاء)':'In Control (Tap to release)')
+      :(lang==='ar'?'تدخّل واستلم التحكم':'Take Over Control');
+    const fr=stage.querySelector('iframe');
+    if(fr){
+      fr.classList.toggle('locked',!takeover);
+      const tag=stage.querySelector('.muse-overlay-tag');
+      if(tag)tag.textContent=takeover?(lang==='ar'?'تحكم المستخدم المباشر':'Live User Takeover'):(lang==='ar'?'متصفح لينيكس مباشر · تحكم الوكيل':'Live Linux Browser · Agent Control');
+      if(takeover&&!expanded){expanded=true;stage.classList.add('expanded');expBtn.textContent=lang==='ar'?'تصغير':'Collapse'}
+    }else if(takeover){
+      window.open(targetUrl,'_blank','noopener');
+    }
+  };
+
+  expBtn.onclick=()=>{
+    expanded=!expanded;
+    stage.classList.toggle('expanded',expanded);
+    expBtn.textContent=expanded?(lang==='ar'?'تصغير':'Collapse'):(lang==='ar'?'توسيع النافذة':'Expand');
+    scrollThread();
+  };
+
+  let inspectedData=null;
+  contBtn.onclick=async()=>{
+    takeover=false;
+    takeBtn.classList.remove('takeover-on');
+    takeBtn.textContent=lang==='ar'?'تدخّل واستلم التحكم':'Take Over Control';
+    const fr=stage.querySelector('iframe');
+    if(fr)fr.classList.add('locked');
+    dot.className='muse-dot';
+    stateEl.textContent=lang==='ar'?'الوكيل يستأنف المهمة…':'Agent resuming task…';
+    try{
+      const r=await fetch('/api/browser/plan',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({url:targetUrl,goal:goal||'Follow up on this page',dom:inspectedData,lang})});
+      const d=await r.json().catch(()=>({}));
+      if(d.plan){planEl.hidden=false;planEl.innerHTML=renderMarkdown(d.plan)}
+    }catch{}
+    dot.className='muse-dot live';
+    stateEl.textContent=lang==='ar'?'تم استلام المتابعة':'Agent Resumed';
+    scrollThread();
+  };
+
+  try{
+    markStep(1);
+    const r=await fetch('/api/browser/inspect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:targetUrl})});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.ok){
+      inspectedData=d;
+      lastInspectedDom=d;lastInspectedUrl=d.url;
+      markStep(2);
+      if(!linuxUrl){
+        const chips=[
+          ...(d.fields||[]).slice(0,6).map(f=>`<span class="dom-chip">${esc(f.label)}</span>`),
+          ...(d.buttons||[]).slice(0,4).map(b=>`<span class="dom-chip">${esc(b)}</span>`)
+        ].join('');
+        stage.innerHTML=(d.ogImage?`<img class="muse-og" src="${esc(d.ogImage)}" alt="">`:'')
+          +`<div class="muse-hero-site">
+              <img class="muse-fav" src="${esc(d.favicon||('https://www.google.com/s2/favicons?domain='+encodeURIComponent(domain)+'&sz=128'))}" alt="">
+              <div class="muse-site-title">${esc(d.title||domain)}</div>
+              <div class="muse-site-sub">${esc((d.description||d.summary||'').slice(0,180))}</div>
+              ${chips?`<div class="dom-chips" style="justify-content:center">${chips}</div>`:''}
+            </div>`;
+      }
+      const pr=await fetch('/api/browser/plan',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({url:d.url||targetUrl,goal,dom:d,lang})});
+      const pd=await pr.json().catch(()=>({}));
+      markStep(3);
+      if(pd.plan){
+        planEl.hidden=false;
+        planEl.innerHTML=renderMarkdown(pd.plan);
+        lastAnswer=pd.plan;
+        history.push({role:'assistant',content:pd.plan});
+      }
+      dot.className='muse-dot live';
+      stateEl.textContent=lang==='ar'?'جاهز · يمكنك التدخل أو المتابعة':'Live · Ready for takeover';
+      setOrb('done');setTimeout(()=>setOrb('idle'),1600);
+    }else{
+      dot.className='muse-dot live';
+      stateEl.textContent=lang==='ar'?'تم الفتح · تدخّل يدوياً':'Opened · Manual takeover ready';
+      setOrb('idle');
+    }
+  }catch{
+    dot.className='muse-dot live';
+    stateEl.textContent=lang==='ar'?'جاهز للفتح المباشر':'Ready for direct open';
+    setOrb('idle');
+  }finally{
+    $('#send').disabled=false;
+    scrollThread();
+  }
+}
+
+async function renderInlineListCard(kind){
+  document.body.classList.add('has-thread');
+  const card=document.createElement('div');
+  card.className='muse-browser';
+  const endpoint=kind==='memory'?'/api/memory':'/api/tasks';
+  const title=kind==='memory'?(lang==='ar'?'ذاكرة الوكيل المحفوظة':'Saved Agent Memory'):(lang==='ar'?'مهامك المبرمجة':'Your Scheduled Tasks');
+  card.innerHTML=`<div class="muse-bar"><div class="muse-url-wrap"><span class="muse-dot live"></span><span class="muse-url">${esc(title)}</span></div></div><div class="muse-steps" id="inlBody">${lang==='ar'?'جارٍ التحميل…':'Loading…'}</div>`;
+  $('#thread').append(card);scrollThread();
+  const body=card.querySelector('#inlBody');
+  const load=async()=>{
+    try{
+      const r=await fetch(endpoint);const d=await r.json();
+      const items=d.items||[];
+      body.innerHTML=items.length?items.map(it=>`
+        <div class="studio-item">
+          <div class="studio-item-text">${esc(kind==='memory'?it.content:it.prompt)}</div>
+          <div class="studio-item-acts">
+            ${kind==='tasks'?`<button class="muse-btn primary" data-run="${esc(it.prompt)}">${lang==='ar'?'تشغيل':'Run'}</button>`:''}
+            <button class="muse-btn" data-del="${esc(it.id)}">${lang==='ar'?'حذف':'Delete'}</button>
+          </div>
+        </div>`).join(''):`<p class="studio-note">${lang==='ar'?'لا توجد عناصر محفوظة بعد.':'No saved items yet.'}</p>`;
+      body.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>runTextTask(b.dataset.run));
+      body.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+        await fetch(endpoint+'?id='+encodeURIComponent(b.dataset.del),{method:'DELETE'}).catch(()=>{});
+        load();
+      });
+    }catch{body.textContent=t().err}
+  };
+  load();
 }
 
 // --- protected human-in-the-loop approval card ---
@@ -335,11 +554,32 @@ async function send(){
     addAnswer(msg,{});history.push({role:'assistant',content:msg});openConnect();return;
   }
 
+  const setupReq=detectInlineLinkSetup(text);
+  if(setupReq){
+    if(setupReq.kind==='linux'){
+      localStorage.setItem('emperor_linux_browser_url',setupReq.url);
+      addAnswer(lang==='ar'?'تم حفظ متصفح لينيكس وربطه مباشرة بالواجهة — سيعمل تلقائياً داخل كل مهمة تصفح!':'Linux Chromium browser linked directly to your inline chat viewport!',{});
+      await runInlineBrowserTask('https://github.com',text);
+      return;
+    }
+    if(setupReq.kind==='pachat'){
+      try{
+        await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({webhookUrl:setupReq.url})});
+        addAnswer(lang==='ar'?'تم ربط Pachat وتشفير الرابط بنجاح داخل الواجهة.':'Pachat connected and encrypted inline.',{});
+      }catch{addAnswer(t().err,{})}
+      return;
+    }
+  }
+
+  const listReq=detectInlineListRequest(text);
+  if(listReq){
+    await renderInlineListCard(listReq);
+    return;
+  }
+
   const browserReq=detectBrowserRequest(text);
   if(browserReq){
-    const msg=lang==='ar'?'تم فتح بيئة المتصفح الذكي ومتصفح لينيكس داخل الواجهة.':'Opened the Smart DOM & Linux Browser workspace.';
-    addAnswer(msg,{});history.push({role:'assistant',content:msg});
-    openStudio('browser',browserReq.url);
+    await runInlineBrowserTask(browserReq.url,browserReq.goal);
     return;
   }
 

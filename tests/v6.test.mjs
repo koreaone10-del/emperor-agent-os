@@ -48,3 +48,12 @@ test('v6: parseHtmlForAgent extracts title, visible form fields, buttons, links,
   assert.equal(parsed.links[0].href, 'https://example.com/docs');
   assert.ok(!parsed.excerpt.includes('alert'));
 });
+
+import { detectVisitIntent } from '../src/swarm-core.js';
+
+test('v7: detectVisitIntent catches Arabic & English bare domains and known sites inline', () => {
+  assert.equal(detectVisitIntent('قم بزيارة google.com')?.url, 'https://google.com');
+  assert.equal(detectVisitIntent('افتح github.com وسجل الدخول')?.url, 'https://github.com');
+  assert.equal(detectVisitIntent('ادخل على يوتيوب')?.url, 'https://www.youtube.com');
+  assert.equal(detectVisitIntent('ما هي أفضل لغة برمجة؟'), null);
+});
