@@ -39,11 +39,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
       </button>
       <div id="menu" class="menu" hidden>
+        <button id="openSettingsBtn" class="menu-row"><span id="settingsMenuLabel">الإعدادات والحساب</span></button>
+        <button id="openConnectorsMenuBtn" class="menu-row"><span id="connectorsMenuLabel">الموصّلات (Connect)</span></button>
+        <button id="openReferralMenuBtn" class="menu-row"><span id="referralMenuLabel">الإحالة · 1B Tokens</span></button>
         <button id="contributeBtn" class="menu-row" role="switch" aria-checked="false" title="تصنيف محلي وتخزين على جهازك فقط">
           <span id="contributeLabel">ساهم بجهازي</span><span class="switch" aria-hidden="true"><span></span></span>
         </button>
         <div class="menu-langs" id="langRow" role="group" aria-label="اللغة">
-          <button data-lang="ar">العربية</button><button data-lang="en">EN</button>
+          <button data-lang="auto">Auto</button><button data-lang="ar">عربي</button><button data-lang="en">EN</button>
           <button data-lang="fr">FR</button><button data-lang="es">ES</button>
         </div>
       </div>
@@ -98,6 +101,7 @@
   </div>
 </dialog>
 <dialog id="sessionsDialog" aria-label="الجلسات المحفوظة"></dialog>
+<dialog id="settingsDialog" aria-label="الإعدادات"></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -366,3 +366,26 @@ export function parseHtmlForAgent(html, baseUrl) {
 
   return { title, description: desc, ogImage, favicon, domain, fields, buttons, links, excerpt };
 }
+
+// ---- v9 Smart Language Matching & Instant Greetings ----
+export function detectMessageLang(text, fallback = 'ar') {
+  const s = String(text || '').trim();
+  if (/[\u0600-\u06FF]/.test(s)) return 'ar';
+  if (/\b(bonjour|salut|merci|comment|pourquoi|avec|pour|je|vous|mon|mes|ouvrir|créer|faire)\b/i.test(s)) return 'fr';
+  if (/\b(hola|gracias|como|para|por favor|buenos|quiero|abrir|crear)\b/i.test(s)) return 'es';
+  if (/\b(hello|hi|hey|please|create|open|build|help|what|how|why|can you)\b/i.test(s)) return 'en';
+  return ['ar', 'en', 'fr', 'es'].includes(fallback) ? fallback : 'ar';
+}
+
+export function instantGreetingReply(text, lang) {
+  const s = String(text || '').trim().toLowerCase().replace(/[!؟?.,،]+$/g, '').trim();
+  const isGreet = /^(مرحبا|مرحباً|اهلا|أهلا|أهلاً|هلا|سلام|السلام عليكم|صباح الخير|مساء الخير|هاي|hi|hello|hey|good morning|good evening|bonjour|salut|bonsoir|coucou|hola|buenos dias|buenas)$/.test(s);
+  if (!isGreet) return null;
+  const replies = {
+    ar: 'أهلاً بك! كيف أساعدك الآن؟',
+    fr: 'Bonjour ! Comment puis-je vous aider ?',
+    en: 'Hello! How can I help you today?',
+    es: '¡Hola! ¿En qué te ayudo hoy?',
+  };
+  return replies[lang] || replies.ar;
+}

@@ -1,58 +1,67 @@
-// Emperor v8 — Saved Sessions + Smart Arabic Agent + Inline Dual Watermark-Free Images + Real Web Reader / Linux Browser Bridge.
+// Emperor v9 Pro — Auto Device Lang + Instant Message-Lang Replies + Live Same-Origin Mini-Browser + Real Gmail OAuth + 1B Tokens Referral + Categorized Connecteurs + Saved Sessions.
 const $=s=>document.querySelector(s);
 const TEXT={
   ar:{dir:'rtl',brand:'الإمبراطور',title:'ماذا نُنجز؟',ph:'اكتب مهمتك…',swarm:'سرب',fast:'سريع',
       contribute:'ساهم بجهازي',strength:'قوة السرب',
+      settingsMenu:'الإعدادات والحساب',connectorsMenu:'الموصّلات (Connect)',referralMenu:'الإحالة · 1B Tokens',
       err:'السرب مشغول لحظة. أعد المحاولة بعد قليل.',
-      connected:'متصل (اضغط للفصل)',tapLink:'اضغط للربط',safeSend:'إرسال آمن بموافقتك',soon:'قريباً',
+      connected:'متصل',tapLink:'ربط',safeSend:'ربط آمن',soon:'قريباً',
       approveTitle:'طلب موافقة أمنية — بيئة محمية',approveBtn:'موافقة وتنفيذ',denyBtn:'رفض',
       approvedDone:'تمت الموافقة والتنفيذ الآمن.',deniedDone:'تم الرفض — لم يُنفَّذ أي إجراء خارجي.',
       disconnected:'تم فصل الحساب ومسح الرمز المشفّر بأمان.',
       sessionsTitle:'الجلسات المحفوظة',newSession:'جلسة جديدة',noSessions:'لا توجد جلسات محفوظة بعد.',
+      settingsTitle:'الإعدادات',tabAccount:'الحساب',tabConn:'الموصّلات',tabRef:'الإحالة · 1B',
       download:'تحميل',shareImg:'مشاركة بموافقتك',
       memSaved:'تم الحفظ في ذاكرتك الخاصة: ',
       taskSaved:'تمت برمجة المهمة وحفظها: '},
   en:{dir:'ltr',brand:'Emperor',title:'What shall we build?',ph:'Your task…',swarm:'Swarm',fast:'Fast',
       contribute:'Contribute my device',strength:'Swarm strength',
+      settingsMenu:'Settings & Account',connectorsMenu:'Connectors',referralMenu:'Referral · 1B Tokens',
       err:'The swarm is busy for a moment. Try again shortly.',
-      connected:'Connected (tap to unlink)',tapLink:'Tap to connect',safeSend:'Safe 1-tap handoff',soon:'Soon',
+      connected:'Connected',tapLink:'Connect',safeSend:'Connect',soon:'Soon',
       approveTitle:'Protected Approval Gate',approveBtn:'Approve & Run',denyBtn:'Deny',
       approvedDone:'Approved and executed safely.',deniedDone:'Denied — no external action ran.',
       disconnected:'Account unlinked and encrypted token erased.',
       sessionsTitle:'Saved Sessions',newSession:'New Session',noSessions:'No saved sessions yet.',
+      settingsTitle:'Settings',tabAccount:'Account',tabConn:'Connectors',tabRef:'Referral · 1B',
       download:'Download',shareImg:'Share safely',
       memSaved:'Saved to your private memory: ',
       taskSaved:'Task scheduled and saved: '},
   fr:{dir:'ltr',brand:'Emperor',title:'Que créons-nous ?',ph:'Votre tâche…',swarm:'Essaim',fast:'Rapide',
       contribute:'Contribuer',strength:"Force de l'essaim",
+      settingsMenu:'Paramètres & Compte',connectorsMenu:'Connecteurs',referralMenu:'Parrainage · 1B Tokens',
       err:"L'essaim est occupé un instant. Réessayez bientôt.",
-      connected:'Connecté (délier)',tapLink:'Connecter',safeSend:'Envoi protégé',soon:'Bientôt',
+      connected:'Connecté',tapLink:'Connecter',safeSend:'Connecter',soon:'Bientôt',
       approveTitle:'Validation de sécurité',approveBtn:'Approuver',denyBtn:'Refuser',
       approvedDone:'Approuvé et exécuté en sécurité.',deniedDone:'Refusé — aucune action externe.',
       disconnected:'Compte déconnecté et jeton effacé.',
       sessionsTitle:'Sessions enregistrées',newSession:'Nouvelle session',noSessions:'Aucune session enregistrée.',
+      settingsTitle:'Paramètres',tabAccount:'Compte',tabConn:'Connecteurs',tabRef:'Parrainage · 1B',
       download:'Télécharger',shareImg:'Partager',
       memSaved:'Enregistré dans votre mémoire privée : ',
       taskSaved:'Tâche programmée : '},
   es:{dir:'ltr',brand:'Emperor',title:'¿Qué creamos?',ph:'Tu tarea…',swarm:'Enjambre',fast:'Rápido',
       contribute:'Contribuir',strength:'Fuerza del enjambre',
+      settingsMenu:'Ajustes y Cuenta',connectorsMenu:'Conectores',referralMenu:'Referidos · 1B Tokens',
       err:'El enjambre está ocupado un momento. Inténtalo pronto.',
-      connected:'Conectado (desvincular)',tapLink:'Conectar',safeSend:'Envío seguro',soon:'Pronto',
+      connected:'Conectado',tapLink:'Conectar',safeSend:'Conectar',soon:'Pronto',
       approveTitle:'Aprobación protegida',approveBtn:'Aprobar',denyBtn:'Rechazar',
       approvedDone:'Aprobado y ejecutado de forma segura.',deniedDone:'Rechazado — sin acción externa.',
       disconnected:'Cuenta desvinculada y token borrado.',
       sessionsTitle:'Sesiones guardadas',newSession:'Nueva sesión',noSessions:'Aún no hay sesiones guardadas.',
+      settingsTitle:'Ajustes',tabAccount:'Cuenta',tabConn:'Conectores',tabRef:'Referidos · 1B',
       download:'Descargar',shareImg:'Compartir',
       memSaved:'Guardado en tu memoria privada: ',
       taskSaved:'Tarea programada: '},
 };
-const detectLang=()=>{
-  const saved=localStorage.getItem('lang');
-  if(saved&&TEXT[saved])return saved;
+
+const deviceLang=()=>{
   const nav=(navigator.language||'ar').slice(0,2).toLowerCase();
   return TEXT[nav]?nav:'ar';
 };
-let lang=detectLang(), mode='swarm', history=[];
+let langPref=localStorage.getItem('lang_pref')||'auto';
+let lang=langPref==='auto'?deviceLang():(TEXT[langPref]?langPref:deviceLang());
+let mode='swarm', history=[], accountInfo=null;
 let sessionId=localStorage.getItem('emperor_session');
 if(!sessionId){
   sessionId=crypto.randomUUID?crypto.randomUUID():'s'+Date.now()+Math.random().toString(36).slice(2);
@@ -64,6 +73,7 @@ let contribute=localStorage.getItem('emperor_contribute')==='1';
 const t=()=>TEXT[lang]||TEXT.ar;
 
 function applyLang(){
+  lang=langPref==='auto'?deviceLang():(TEXT[langPref]?langPref:deviceLang());
   document.documentElement.lang=lang;
   document.documentElement.dir=t().dir;
   $('#brandName').textContent=t().brand;
@@ -72,11 +82,14 @@ function applyLang(){
   $('#modeSwarm').textContent=t().swarm;
   $('#modeFast').textContent=t().fast;
   $('#contributeLabel').textContent=t().contribute;
+  $('#settingsMenuLabel').textContent=t().settingsMenu;
+  $('#connectorsMenuLabel').textContent=t().connectorsMenu;
+  $('#referralMenuLabel').textContent=t().referralMenu;
   $('#strength').title=t().strength;
-  document.querySelectorAll('#langRow button').forEach(b=>b.classList.toggle('on',b.dataset.lang===lang));
-  localStorage.setItem('lang',lang);
+  document.querySelectorAll('#langRow button').forEach(b=>b.classList.toggle('on',b.dataset.lang===langPref));
+  localStorage.setItem('lang_pref',langPref);
 }
-document.querySelectorAll('#langRow button').forEach(b=>b.onclick=()=>{lang=b.dataset.lang;applyLang()});
+document.querySelectorAll('#langRow button').forEach(b=>b.onclick=()=>{langPref=b.dataset.lang;applyLang()});
 
 function setMode(m){
   mode=m;
@@ -89,13 +102,14 @@ $('#modeSwarm').onclick=()=>setMode('swarm');
 $('#modeFast').onclick=()=>setMode('fast');
 
 const menu=$('#menu'),menuBtn=$('#menuBtn');
+const closeMenu=()=>{menu.hidden=true;menuBtn.setAttribute('aria-expanded','false')};
 menuBtn.onclick=e=>{
   e.stopPropagation();
   menu.hidden=!menu.hidden;
   menuBtn.setAttribute('aria-expanded',String(!menu.hidden));
 };
 document.addEventListener('click',e=>{
-  if(!menu.hidden&&!menu.contains(e.target)){menu.hidden=true;menuBtn.setAttribute('aria-expanded','false')}
+  if(!menu.hidden&&!menu.contains(e.target))closeMenu();
 });
 const contribBtn=$('#contributeBtn');
 function paintContribute(){contribBtn.setAttribute('aria-checked',String(contribute))}
@@ -134,6 +148,13 @@ const BOLT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H
 const SHIELD='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.6-7 10-4-1.4-7-5.4-7-10V6l7-3zm-2.5 9.2 1.8 1.8 3.6-3.8"/></svg>';
 const CLOSE_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
+function fmtTokens(n){
+  const v=Number(n||0);
+  if(v>=1e9)return (v/1e9).toFixed(2).replace(/\.00$/,'')+'B Tokens';
+  if(v>=1e6)return (v/1e6).toFixed(1)+'M Tokens';
+  return v.toLocaleString()+' Tokens';
+}
+
 function scrollThread(){const th=$('#thread');th.scrollTo({top:th.scrollHeight,behavior:'smooth'})}
 function addUser(text){
   document.body.classList.add('has-thread');
@@ -151,7 +172,7 @@ function addAnswer(text,data={}){
   const row=document.createElement('div');row.className='rate-row';
   if(data.cached){
     const pill=document.createElement('span');pill.className='cache-pill';
-    pill.innerHTML=BOLT+(data.latencyMs!=null?'<span>'+(data.latencyMs/1000).toFixed(1)+'s</span>':'');
+    pill.innerHTML=BOLT+(data.latencyMs!=null?'<span>'+(data.latencyMs/1000).toFixed(2)+'s</span>':'');
     row.append(pill);
   }
   for(const [icon,val,label] of [[THUMB_UP,1,'good'],[THUMB_DOWN,-1,'bad']]){
@@ -179,7 +200,7 @@ function addImageGallery(data){
   wrap.className='msg bot';
   wrap.innerHTML=`<div class="img-grid">${imgs.map((im,idx)=>`
     <div class="img-card">
-      <img src="${esc(im.url)}" alt="${esc(data.prompt||'generated image')}" loading="eager">
+      <img src="${esc(im.url)}" alt="${esc(data.prompt||'image')}" loading="eager">
       <div class="img-card-foot">
         <span class="img-engine">${esc(im.engine)}</span>
         <div class="img-actions">
@@ -198,19 +219,225 @@ function addImageGallery(data){
   $('#thread').append(wrap);
   scrollThread();
 }
-
 function setOrb(state){$('#orb').dataset.state=state}
 
-// --- Saved Sessions (localStorage instant + D1 /api/sessions sync) ---
-function readLocalSessions(){
-  try{return JSON.parse(localStorage.getItem('emperor_saved_sessions')||'[]')}catch{return[]}
+// --- Real Account & 1B-Tokens Referral Init ---
+async function loadAccount(){
+  try{
+    const r=await fetch('/api/me');
+    const d=await r.json().catch(()=>null);
+    if(d&&d.ok)accountInfo=d;
+  }catch{}
+  return accountInfo;
 }
-function writeLocalSessions(list){
-  try{localStorage.setItem('emperor_saved_sessions',JSON.stringify(list.slice(0,30)))}catch{}
+(async()=>{
+  const qs=new URLSearchParams(location.search);
+  const ref=qs.get('ref');
+  if(ref){
+    await fetch('/api/referral/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({refCode:ref})}).catch(()=>{});
+    history.replaceState({},'',location.pathname);
+  }
+  if(qs.get('auth')){
+    const st=qs.get('auth');
+    history.replaceState({},'',location.pathname);
+    await loadAccount();
+    if(st==='setup_required')openSettings('account');
+  }else{
+    await loadAccount();
+  }
+})();
+
+// --- Unified Settings Hub (Account/Gmail + Categorized Connecteurs + 1B Tokens Referral) ---
+let settingsTab='account';
+const CONN_GROUPS=[
+  {
+    key:'social',
+    ar:'التواصل الاجتماعي والترفيه',en:'Social & Media',fr:'Réseaux sociaux',es:'Redes sociales',
+    items:[
+      ['whatsapp','WA','WhatsApp','#25D366'],
+      ['telegram','TG','Telegram','#2AABEE'],
+      ['messenger','MS','Messenger','#0084FF'],
+      ['facebook','f','Facebook','#1877F2'],
+      ['instagram','IG','Instagram','#E1306C'],
+      ['threads','@','Threads','#111111'],
+      ['x','X','X (Twitter)','#111111'],
+      ['youtube','YT','YouTube','#FF0000'],
+      ['tiktok','TT','TikTok','#111111'],
+      ['linkedin','in','LinkedIn','#0A66C2'],
+      ['discord','DC','Discord','#5865F2'],
+      ['spotify','SP','Spotify','#1DB954'],
+    ]
+  },
+  {
+    key:'business',
+    ar:'الأعمال والتطوير والوكلاء',en:'Business & Dev',fr:'Entreprise & Dev',es:'Empresa y Dev',
+    items:[
+      ['google','G','Gmail & Google','#EA4335'],
+      ['github','GH','GitHub','#24292F'],
+      ['cloudflare','CF','Cloudflare','#F38020'],
+      ['meta','MB','Meta Business Manager','#0668E1'],
+      ['slack','SL','Slack','#4A154B'],
+      ['notion','N','Notion','#111111'],
+      ['pachat','PC','Pachat Agents','#D4AF37'],
+    ]
+  }
+];
+
+async function openSettings(tab='account'){
+  closeMenu();
+  settingsTab=tab;
+  const dlg=$('#settingsDialog');
+  if(!dlg.open)dlg.showModal();
+  await renderSettings();
 }
+$('#openSettingsBtn').onclick=()=>openSettings('account');
+$('#openConnectorsMenuBtn').onclick=()=>openSettings('connectors');
+$('#openReferralMenuBtn').onclick=()=>openSettings('referral');
+
+async function renderSettings(){
+  const dlg=$('#settingsDialog');
+  dlg.innerHTML=`
+    <div class="sheet-head">
+      <h2>${esc(t().settingsTitle)}</h2>
+      <button id="setClose" class="icon-btn" aria-label="close">${CLOSE_SVG}</button>
+    </div>
+    <div class="studio-tabs" role="tablist">
+      <button class="studio-tab ${settingsTab==='account'?'active':''}" data-settab="account">${esc(t().tabAccount)}</button>
+      <button class="studio-tab ${settingsTab==='connectors'?'active':''}" data-settab="connectors">${esc(t().tabConn)}</button>
+      <button class="studio-tab ${settingsTab==='referral'?'active':''}" data-settab="referral">${esc(t().tabRef)}</button>
+    </div>
+    <div id="setPane" class="studio-pane"></div>`;
+  $('#setClose').onclick=()=>dlg.close();
+  dlg.querySelectorAll('[data-settab]').forEach(b=>b.onclick=()=>{settingsTab=b.dataset.settab;renderSettings()});
+  if(settingsTab==='account')await renderAccountPane();
+  else if(settingsTab==='connectors')await renderConnectorsPane();
+  else await renderReferralPane();
+}
+
+async function renderAccountPane(){
+  const pane=$('#setPane');
+  const acc=await loadAccount()||{};
+  const savedLinux=localStorage.getItem('emperor_linux_browser_url')||'';
+  pane.innerHTML=`
+    <div class="acc-card">
+      <div class="acc-info">
+        ${acc.picture?`<img class="acc-avatar" src="${esc(acc.picture)}" alt="">`:`<div class="acc-avatar">G</div>`}
+        <div>
+          <div style="font-weight:600;color:var(--ink)">${esc(acc.signedIn?(acc.name||acc.email):(lang==='ar'?'حساب Gmail غير مربوط بعد':'Gmail Not Connected'))}</div>
+          <div style="font-size:12.5px;color:var(--muted)">${esc(acc.signedIn?acc.email:(lang==='ar'?'سجّل بحسابك الحقيقي لمزامنة جلساتك وذاكرتك ورصيدك':'Sign in with real Google/Gmail to sync sessions, memory & tokens'))}</div>
+        </div>
+      </div>
+      ${acc.signedIn
+        ? `<button id="logoutBtn" class="studio-btn ghost">${lang==='ar'?'تسجيل الخروج':'Sign Out'}</button>`
+        : `<button id="gmailLoginBtn" class="studio-btn">${lang==='ar'?'تسجيل الدخول بـ Gmail':'Sign in with Gmail'}</button>`}
+    </div>
+    <p id="accNote" class="studio-note">${!acc.googleAuthConfigured&&!acc.signedIn?(lang==='ar'?'لتفعيل تسجيل الدخول الرسمي بـ Gmail على السيرفر: أضف GOOGLE_CLIENT_ID و GOOGLE_OAUTH_SECRET في إعدادات Cloudflare Workers مع رابط العودة: '+location.origin+'/auth/google/callback':'To activate official Gmail OAuth on your Worker, add GOOGLE_CLIENT_ID and GOOGLE_OAUTH_SECRET with callback: '+location.origin+'/auth/google/callback'):''}</p>
+    <div class="studio-box">
+      <h3>${lang==='ar'?'متصفح لينيكس السحابي (اختياري لجلسات GitHub و Cloudflare)':'Cloud Linux Browser (Optional for Authenticated Sessions)'}</h3>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="setLinuxUrl" type="url" placeholder="https://your-space.hf.space" value="${esc(savedLinux)}">
+        <button id="setLinuxSave" class="studio-btn">${lang==='ar'?'حفظ':'Save'}</button>
+      </div>
+    </div>`;
+  const loginBtn=$('#gmailLoginBtn');
+  if(loginBtn)loginBtn.onclick=()=>{location.href='/auth/google/start'};
+  const logoutBtn=$('#logoutBtn');
+  if(logoutBtn)logoutBtn.onclick=async()=>{
+    await fetch('/auth/logout',{method:'POST'}).catch(()=>{});
+    accountInfo=null;
+    renderAccountPane();
+  };
+  $('#setLinuxSave').onclick=()=>{
+    const u=$('#setLinuxUrl').value.trim();
+    if(!u){localStorage.removeItem('emperor_linux_browser_url');return}
+    if(u.startsWith('https://'))localStorage.setItem('emperor_linux_browser_url',u);
+  };
+}
+
+async function renderConnectorsPane(){
+  const pane=$('#setPane');
+  let status={};
+  try{const r=await fetch('/api/connectors');const d=await r.json();(d.providers||[]).forEach(p=>status[p.id]=p)}catch{}
+  pane.innerHTML=CONN_GROUPS.map(g=>`
+    <div class="conn-cat">${esc(g[lang]||g.ar)}</div>
+    <div class="conn-list">${g.items.map(([id,badge,name,bg])=>{
+      const s=status[id]||{};
+      const isConn=!!s.connected;
+      const actLabel=isConn?t().connected:(s.configured||s.handoff||id==='pachat'?t().tapLink:t().tapLink);
+      return `<div class="conn-row">
+        <div class="conn-left">
+          <span class="conn-badge" style="background:${bg}">${esc(badge)}</span>
+          <span class="conn-name">${esc(name)}</span>
+        </div>
+        <button type="button" class="conn-act ${isConn?'connected':''}" data-conn-id="${id}">${esc(actLabel)}</button>
+      </div>`;
+    }).join('')}</div>`).join('')+`<p id="connPaneMsg" class="studio-note" style="margin-top:10px"></p>`;
+
+  pane.querySelectorAll('[data-conn-id]').forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.connId, s=status[id]||{};
+    if(id==='google'){location.href='/auth/google/start';return}
+    if(id==='pachat'){
+      const hook=prompt(lang==='ar'?'الصق رابط Webhook الخاص بـ Pachat (https://...):':'Paste your Pachat Webhook URL (https://...):');
+      if(hook&&hook.startsWith('https://')){
+        await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({webhookUrl:hook})}).catch(()=>{});
+        renderConnectorsPane();
+      }
+      return;
+    }
+    if(s.connected){
+      await fetch('/api/connect/'+id+'/disconnect',{method:'POST'}).catch(()=>{});
+      renderConnectorsPane();
+      return;
+    }
+    if(s.configured){location.href='/connect/'+id+'/start';return}
+    if(s.handoff){
+      $('#settingsDialog').close();
+      proposeApprovalCard(id,lastAnswer||(lang==='ar'?'رسالة جاهزة من الإمبراطور':'Ready message from Emperor'));
+      return;
+    }
+    $('#connPaneMsg').textContent=lang==='ar'
+      ?'لربط '+id.toUpperCase()+' رسمياً بضغطة زر: أضف مفاتيح OAuth الخاصة به في Cloudflare Workers Secrets.'
+      :'To enable official 1-tap OAuth for '+id.toUpperCase()+', add its OAuth client secret in Cloudflare Workers.';
+  });
+}
+
+async function renderReferralPane(){
+  const pane=$('#setPane');
+  const acc=await loadAccount()||{tokensBalance:1000000000,invitesCount:0,inviteUrl:location.origin+'/?ref=EMP',refCode:'EMP'};
+  pane.innerHTML=`
+    <div class="ref-hero">
+      <div class="ref-sub">${lang==='ar'?'رصيدك الحالي من التوكنز':'Your Token Balance'}</div>
+      <div class="ref-balance">${esc(fmtTokens(acc.tokensBalance))}</div>
+      <div class="ref-sub">${lang==='ar'?'اربح 1B Tokens (مليار توكن) عن كل صديق ينضم عبر رابط الدعوة الخاص بك · عدد دعواتك: '+(acc.invitesCount||0):'Earn 1B Tokens for every verified invite · Your invites: '+(acc.invitesCount||0)}</div>
+    </div>
+    <div class="studio-box">
+      <h3>${lang==='ar'?'رابط الدعوة الخاص بك':'Your Personal Invite Link'}</h3>
+      <div class="studio-row" style="margin-top:8px">
+        <input id="refUrlInput" type="text" readonly value="${esc(acc.inviteUrl)}">
+        <button id="refCopyBtn" class="studio-btn">${lang==='ar'?'نسخ':'Copy'}</button>
+      </div>
+      <div class="studio-row" style="margin-top:10px">
+        <button id="refShareBtn" class="studio-btn ghost">${lang==='ar'?'مشاركة الدعوة الآن':'Share Invite Link'}</button>
+      </div>
+      <p id="refMsg" class="studio-note" style="margin-top:8px"></p>
+    </div>`;
+  $('#refCopyBtn').onclick=()=>{
+    navigator.clipboard?.writeText(acc.inviteUrl).catch(()=>{});
+    $('#refMsg').textContent=lang==='ar'?'تم نسخ رابط الدعوة! كل صديق يدخل منه يضيف 1B Tokens لرصيدك فوراً.':'Invite link copied! Every friend who joins adds 1B Tokens.';
+  };
+  $('#refShareBtn').onclick=()=>{
+    const msg=(lang==='ar'?'جرّب الإمبراطور مجاناً واحصل على 1B Tokens عبر رابط الدعوة: ':'Join Emperor AI and get 1B Tokens: ')+acc.inviteUrl;
+    if(navigator.share)navigator.share({title:'Emperor AI',text:msg,url:acc.inviteUrl}).catch(()=>{});
+    else{$('#settingsDialog').close();proposeApprovalCard('whatsapp',msg)}
+  };
+}
+
+// --- Saved Sessions (localStorage + D1 /api/sessions) ---
+function readLocalSessions(){try{return JSON.parse(localStorage.getItem('emperor_saved_sessions')||'[]')}catch{return[]}}
+function writeLocalSessions(list){try{localStorage.setItem('emperor_saved_sessions',JSON.stringify(list.slice(0,30)))}catch{}}
 function persistCurrentSession(){
   if(!history.length)return;
-  const title=(history.find(m=>m.role==='user')?.content||'جلسة جديدة').slice(0,70);
+  const title=(history.find(m=>m.role==='user')?.content||t().newSession).slice(0,70);
   const now=Date.now();
   const list=readLocalSessions().filter(s=>s.id!==activeChatId);
   list.unshift({id:activeChatId,title,messages:history.slice(-40),updatedAt:now});
@@ -239,13 +466,11 @@ function loadSession(sess){
     for(const m of history){
       if(m.role==='user')addUser(m.content);
       else{
-        addAnswer(m.content,{});
+        if(m.content)addAnswer(m.content,{});
         if(m.images&&m.images.length)addImageGallery({images:m.images,prompt:m.content});
       }
     }
-  }else{
-    document.body.classList.remove('has-thread');
-  }
+  }else document.body.classList.remove('has-thread');
   const dlg=$('#sessionsDialog');
   if(dlg.open)dlg.close();
 }
@@ -278,7 +503,7 @@ async function openSessions(){
       <div class="session-item ${s.id===activeChatId?'active':''}" data-open-sess="${esc(s.id)}">
         <div style="min-width:0;flex:1">
           <div class="session-title">${esc(s.title||t().newSession)}</div>
-          <div class="session-meta">${(s.messages||[]).length} ${lang==='ar'?'رسالة':'msgs'}</div>
+          <div class="session-meta">${(s.messages||[]).length}</div>
         </div>
         <button type="button" class="studio-btn ghost" data-del-sess="${esc(s.id)}">${lang==='ar'?'حذف':'Delete'}</button>
       </div>`).join(''):`<p class="studio-note">${esc(t().noSessions)}</p>`}
@@ -300,8 +525,6 @@ async function openSessions(){
   });
 }
 $('#sessionsBtn').onclick=openSessions;
-
-// Restore last active session on page load
 const savedInit=readLocalSessions().find(s=>s.id===activeChatId);
 if(savedInit&&savedInit.messages&&savedInit.messages.length)loadSession(savedInit);
 
@@ -316,7 +539,6 @@ function detectSocialAction(text){
   for(const [id,re] of list)if(re.test(s))return id;
   return null;
 }
-
 function detectImageRequest(text){
   const s=String(text||'').trim();
   if(!s||/^(ما هي|ما هو|اشرح|كيف أعمل|what is|explain)/i.test(s))return null;
@@ -326,22 +548,19 @@ function detectImageRequest(text){
   if(/(إعلان صورة|اعلان صورة|توليد صورة|توليد صوره|مع صورة|مع صوره|ولد لي صورة|ارسم لي|صمم لي|image of|draw me|with an? image|generate an? image)/i.test(s))return s;
   return null;
 }
-
 function detectMemoryRequest(text){
   const s=String(text||'').trim();
   const m=s.match(/^(?:تذكر أنني|تذكر انني|تذكر أن|تذكر ان|احفظ في ذاكرتي|احفظ أن|احفظ ان|remember that|save to memory:?)\s+(.{4,500})/i);
   return m?m[1].trim():null;
 }
-
 function detectTaskRequest(text){
   const s=String(text||'').trim();
   const m=s.match(/^(?:برمج مهمة|جدول مهمة|أضف مهمة|اضف مهمة|schedule task:?|create task:?)\s+(.{4,400})/i);
   return m?m[1].trim():null;
 }
-
 function detectBrowserRequest(text){
   const s=String(text||'').trim();
-  const verb=/(قم بزيارة|زيارة|زور|زر|ادخل|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
+  const verb=/(قم بزيارة|زيارة|زور|زر|ادخل|إفتح|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
   const urlMatch=s.match(/https?:\/\/[^\s]+/i);
   if(urlMatch)return {url:urlMatch[0].replace(/[.,،؛!?)]+$/,''),goal:s};
   const domMatch=s.match(/\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|app|co|dz|fr|gg|me|tv|space|cloud|pages\.dev|workers\.dev)(?:\/[^\s]*)?)/i);
@@ -354,6 +573,7 @@ function detectBrowserRequest(text){
     ['github','https://github.com'],['جيتهاب','https://github.com'],
     ['cloudflare','https://dash.cloudflare.com'],['كلاودفلير','https://dash.cloudflare.com'],
     ['facebook','https://www.facebook.com'],['فيسبوك','https://www.facebook.com'],
+    ['wikipedia','https://ar.wikipedia.org'],['ويكيبيديا','https://ar.wikipedia.org'],
   ];
   if(verb.test(s)){
     const low=s.toLowerCase();
@@ -361,7 +581,6 @@ function detectBrowserRequest(text){
   }
   return null;
 }
-
 function detectInlineLinkSetup(text){
   const s=String(text||'').trim();
   const u=s.match(/https:\/\/[^\s]+/i);
@@ -370,7 +589,6 @@ function detectInlineLinkSetup(text){
   if(/(pachat|باشات|باتشات)/i.test(s))return {kind:'pachat',url:u[0]};
   return null;
 }
-
 function detectInlineListRequest(text){
   const s=String(text||'').trim();
   if(/(ما هي ذاكرتي|اعرض ذاكرتي|ذاكرتي|my memory|show memory)/i.test(s))return 'memory';
@@ -378,112 +596,57 @@ function detectInlineListRequest(text){
   return null;
 }
 
-// --- Inline Live Web Reader / Linux Chromium Viewport (never clipped) ---
+// --- Live Same-Origin Mini-Browser right inside #thread ---
 async function runInlineBrowserTask(targetUrl,goal){
   document.body.classList.add('has-thread');
-  $('#send').disabled=true;
-  setOrb('thinking');
   const card=document.createElement('div');
   card.className='muse-browser';
   const linuxUrl=localStorage.getItem('emperor_linux_browser_url')||'';
-  let domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
-  let takeover=false, expanded=false;
+  const domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
+  let expanded=false;
+
+  const isYt=/youtube\.com|youtu\.be/i.test(targetUrl);
+  const ytMatch=targetUrl.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  const iframeSrc=linuxUrl
+    ? linuxUrl
+    : (isYt&&ytMatch
+        ? `https://www.youtube.com/embed/${ytMatch[1]}`
+        : `/api/browser/view?url=${encodeURIComponent(targetUrl)}`);
 
   card.innerHTML=`
     <div class="muse-bar">
       <div class="muse-url-wrap">
-        <span class="muse-dot"></span>
+        <span class="muse-dot live"></span>
         <span class="muse-url">${esc(domain)}</span>
       </div>
-      <span class="muse-state">${lang==='ar'?'جارٍ القراءة…':'Reading…'}</span>
+      <span class="muse-state">${linuxUrl?(lang==='ar'?'متصفح لينيكس مباشر':'Live Linux Browser'):(lang==='ar'?'متصفح مدمج مباشر':'Live Embedded View')}</span>
     </div>
-    ${linuxUrl?`<div class="muse-stage"><iframe src="${esc(linuxUrl)}" allow="clipboard-read; clipboard-write; fullscreen"></iframe></div>`:''}
-    <div class="muse-steps">
-      <div class="muse-step" data-st="1"><span class="muse-step-mark"></span><span>${lang==='ar'?'قراءة الصفحة والتحقق من الرابط':'Fetching & inspecting '+esc(domain)}</span></div>
-      <div class="muse-step" data-st="2"><span class="muse-step-mark"></span><span>${lang==='ar'?'استخراج المحتوى والخانات والروابط':'Extracting readable content, fields, and links'}</span></div>
+    <div class="muse-stage">
+      <iframe class="live-proxy" src="${esc(iframeSrc)}" allow="clipboard-read; clipboard-write; fullscreen; autoplay"></iframe>
     </div>
-    <div class="muse-excerpt" hidden></div>
-    <div class="muse-plan" hidden></div>
     <div class="muse-controls">
       <div class="muse-ctrl-group">
-        ${linuxUrl?`<button type="button" class="muse-btn primary" data-act="expand">${lang==='ar'?'توسيع متصفح لينيكس':'Expand Linux Browser'}</button>`:''}
-        <a class="muse-btn primary" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'فتح الموقع للتحكم':'Open Site Directly'}</a>
-        <button type="button" class="muse-btn" data-act="continue">${lang==='ar'?'تحليل بالوكيل':'Analyze with Agent'}</button>
+        <button type="button" class="muse-btn primary" data-act="expand">${lang==='ar'?'توسيع النافذة':'Expand'}</button>
+        <button type="button" class="muse-btn" data-act="reload">${lang==='ar'?'تحديث':'Reload'}</button>
+        <a class="muse-btn" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'فتح في تبويب كامل':'Open Full Tab'}</a>
       </div>
     </div>`;
 
   $('#thread').append(card);
   scrollThread();
 
-  const dot=card.querySelector('.muse-dot');
-  const stateEl=card.querySelector('.muse-state');
-  const excerptEl=card.querySelector('.muse-excerpt');
-  const planEl=card.querySelector('.muse-plan');
+  const stage=card.querySelector('.muse-stage');
+  const frame=card.querySelector('iframe');
   const expBtn=card.querySelector('[data-act="expand"]');
-  const contBtn=card.querySelector('[data-act="continue"]');
-  const markStep=n=>{const el=card.querySelector(`[data-st="${n}"]`);if(el)el.classList.add('done')};
-
-  if(expBtn){
-    const stage=card.querySelector('.muse-stage');
-    expBtn.onclick=()=>{
-      expanded=!expanded;
-      stage.classList.toggle('expanded',expanded);
-      expBtn.textContent=expanded?(lang==='ar'?'تصغير':'Collapse'):(lang==='ar'?'توسيع متصفح لينيكس':'Expand Linux Browser');
-      scrollThread();
-    };
-  }
-
-  let inspectedData=null;
-  contBtn.onclick=async()=>{
-    dot.className='muse-dot';
-    stateEl.textContent=lang==='ar'?'جارٍ التحليل…':'Analyzing…';
-    try{
-      const r=await fetch('/api/browser/plan',{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({url:targetUrl,goal:goal||'Summarize and suggest next steps',dom:inspectedData,lang})});
-      const d=await r.json().catch(()=>({}));
-      if(d.plan){planEl.hidden=false;planEl.innerHTML=renderMarkdown(d.plan)}
-    }catch{}
-    dot.className='muse-dot live';
-    stateEl.textContent=lang==='ar'?'تم التحليل':'Done';
+  expBtn.onclick=()=>{
+    expanded=!expanded;
+    stage.classList.toggle('expanded',expanded);
+    expBtn.textContent=expanded?(lang==='ar'?'تصغير':'Collapse'):(lang==='ar'?'توسيع النافذة':'Expand');
     scrollThread();
   };
-
-  try{
-    markStep(1);
-    const r=await fetch('/api/browser/inspect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:targetUrl})});
-    const d=await r.json().catch(()=>({}));
-    if(r.ok&&d.ok){
-      inspectedData=d;
-      markStep(2);
-      const chips=[
-        ...(d.fields||[]).slice(0,5).map(f=>`<span class="dom-chip">${esc(f.label)}</span>`),
-        ...(d.buttons||[]).slice(0,4).map(b=>`<span class="dom-chip">${esc(b)}</span>`)
-      ].join('');
-      const summaryText=(d.description||d.excerpt||'').slice(0,320);
-      excerptEl.hidden=false;
-      excerptEl.innerHTML=`<strong>${esc(d.title||domain)}</strong><br>${esc(summaryText)}`
-        +(chips?`<div class="dom-chips">${chips}</div>`:'')
-        +(!linuxUrl?`<div style="margin-top:8px;font-size:12px;color:var(--faint)">${lang==='ar'?'للتصفح الحي بالماوس وحفظ تسجيل الدخول داخل الواجهة، أرسل في الدردشة: اربط متصفح لينيكس https://رابط-سبيس':'For full interactive Chromium inside chat, send: linux browser https://your-space.hf.space'}</div>`:'');
-      dot.className='muse-dot live';
-      stateEl.textContent=lang==='ar'?'تمت القراءة':'Loaded';
-      history.push({role:'assistant',content:`${d.title||domain}: ${summaryText}`});
-      persistCurrentSession();
-      setOrb('done');setTimeout(()=>setOrb('idle'),1400);
-    }else{
-      excerptEl.hidden=false;
-      excerptEl.textContent=lang==='ar'?'هذا الرابط محمي بتسجيل دخول خاص بك — اضغط "فتح الموقع للتحكم" لفتحه مباشرة في متصفحك.':'This URL requires your private login — tap "Open Site Directly".';
-      dot.className='muse-dot live';
-      stateEl.textContent=lang==='ar'?'يتطلب تسجيل دخول':'Login required';
-      setOrb('idle');
-    }
-  }catch{
-    dot.className='muse-dot live';
-    stateEl.textContent=lang==='ar'?'افتحه مباشرة':'Open directly';
-    setOrb('idle');
-  }finally{
-    $('#send').disabled=false;
-    scrollThread();
-  }
+  card.querySelector('[data-act="reload"]').onclick=()=>{frame.src=frame.src};
+  history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
+  persistCurrentSession();
 }
 
 async function renderInlineListCard(kind){
@@ -517,7 +680,7 @@ async function renderInlineListCard(kind){
   load();
 }
 
-// --- protected human-in-the-loop approval card ---
+// --- protected approval card ---
 async function proposeApprovalCard(provider,draftText){
   const clean=String(draftText||lastAnswer||document.title).trim().slice(0,1200);
   let ticket=null;
@@ -603,34 +766,26 @@ async function send(){
   persistCurrentSession();
 
   if(isConnectIntent(text)){
-    const msg=lang==='ar'?'بكل سرور. اختر المنصة من لوحة الربط المحمية ووافق في صفحتها الرسمية.':'Choose a platform in the protected connect panel.';
-    addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();openConnect();return;
+    openSettings('connectors');return;
   }
-
   const setupReq=detectInlineLinkSetup(text);
   if(setupReq){
     if(setupReq.kind==='linux'){
       localStorage.setItem('emperor_linux_browser_url',setupReq.url);
-      const msg=lang==='ar'?'تم ربط متصفح لينيكس مباشرة بالمحادثة — سيعمل داخل أي رابط تفتحه!':'Linux Chromium linked directly to your inline chat!';
-      addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();
+      addAnswer(lang==='ar'?'تم ربط متصفح لينيكس مباشرة!':'Linux browser linked!',{});
       await runInlineBrowserTask('https://github.com',text);
       return;
     }
     if(setupReq.kind==='pachat'){
       try{
         await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({webhookUrl:setupReq.url})});
-        const msg=lang==='ar'?'تم ربط Pachat وتشفير الرابط بنجاح.':'Pachat connected and encrypted.';
-        addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();
+        addAnswer(lang==='ar'?'تم ربط Pachat بنجاح.':'Pachat connected.',{});
       }catch{addAnswer(t().err,{})}
       return;
     }
   }
-
   const listReq=detectInlineListRequest(text);
-  if(listReq){
-    await renderInlineListCard(listReq);
-    return;
-  }
+  if(listReq){await renderInlineListCard(listReq);return}
 
   const memReq=detectMemoryRequest(text);
   if(memReq){
@@ -641,7 +796,6 @@ async function send(){
     }catch{addAnswer(t().err,{})}
     return;
   }
-
   const taskReq=detectTaskRequest(text);
   if(taskReq){
     try{
@@ -651,7 +805,6 @@ async function send(){
     }catch{addAnswer(t().err,{})}
     return;
   }
-
   const browserReq=detectBrowserRequest(text);
   if(browserReq){
     await runInlineBrowserTask(browserReq.url,browserReq.goal);
@@ -660,7 +813,6 @@ async function send(){
 
   const actionProvider=detectSocialAction(text);
   const imgPrompt=detectImageRequest(text);
-
   const local=history.length<=1&&!imgPrompt?localCacheGet(text):null;
   if(local){
     addAnswer(local,{cached:true,latencyMs:0});
@@ -680,7 +832,7 @@ async function send(){
     const data=await res.json().catch(()=>({}));
     if(!res.ok||(!data.answer&&!(data.images&&data.images.length)))throw new Error(data.message||t().err);
     setOrb('done');
-    setTimeout(()=>setOrb('idle'),1600);
+    setTimeout(()=>setOrb('idle'),1400);
     if(data.answer)addAnswer(data.answer,data);
     if(data.images&&data.images.length)addImageGallery({images:data.images,prompt:text});
     history.push({role:'assistant',content:data.answer||'',images:data.images});
@@ -699,13 +851,8 @@ async function send(){
 }
 $('#send').onclick=send;
 const input=$('#input');
-input.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}
-});
-input.addEventListener('input',()=>{
-  input.style.height='auto';
-  input.style.height=Math.min(input.scrollHeight,150)+'px';
-});
+input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,150)+'px'});
 
 async function refreshStats(){
   try{
@@ -729,16 +876,10 @@ setInterval(heartbeat,45000);
 setInterval(refreshStats,60000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
-// --- connect apps & websites ---
-const PLATFORMS=[
- ['whatsapp','W','WhatsApp'],['telegram','T','Telegram'],['x','X','X'],
- ['facebook','f','Facebook'],['instagram','IG','Instagram'],['linkedin','in','LinkedIn'],
- ['google','G','Google'],['youtube','Y','YouTube'],['github','GH','GitHub'],
- ['discord','D','Discord'],['slack','S','Slack'],['notion','N','Notion'],
-];
+// --- connect button opens categorized Connecteurs or legacy connectDialog ---
 function isConnectIntent(text){
   const s=text.toLowerCase();
-  const platform=/(واتساب|whatsapp|تيليغرام|تلغرام|telegram|جوجل|google|يوتيوب|youtube|فيسبوك|facebook|انستغرام|instagram|تويتر|twitter|ديسكورد|discord|سلاك|slack|نوشن|notion|github|جيتهاب|لينكدإن|linkedin)/.test(s);
+  const platform=/(واتساب|whatsapp|تيليغرام|تلغرام|telegram|جوجل|google|يوتيوب|youtube|فيسبوك|facebook|انستغرام|instagram|تويتر|twitter|ديسكورد|discord|سلاك|slack|نوشن|notion|github|جيتهاب|لينكدإن|linkedin|threads|messenger|spotify|tiktok)/.test(s);
   const action=/(ربط|اربط|تابع|تواصل|connect|link|follow)/.test(s);
   return platform&&action;
 }
@@ -752,41 +893,7 @@ function paintSites(){
     paintSites();
   });
 }
-async function openConnect(){
-  const dlg=$('#connectDialog');
-  if(!dlg.open)dlg.showModal();
-  $('#connectMsg').textContent=lang==='ar'
-    ?'بيئة محمية: الربط يتم عبر الصفحات الرسمية بتشفير AES-256، وكل إجراء خارجي يتطلب موافقتك.'
-    :'Protected sandbox: official OAuth + AES-256 vault, explicit approval before every external action.';
-  let status={};
-  try{const r=await fetch('/api/connectors');const d=await r.json();(d.providers||[]).forEach(p=>status[p.id]=p)}catch{}
-  $('#platformGrid').innerHTML=PLATFORMS.map(([id,icon,name])=>{
-    const s=status[id]||{};
-    const cls=s.connected?'connected':(s.configured||s.handoff?'ready':'');
-    const st=s.connected?t().connected:(s.configured?t().tapLink:(s.handoff?t().safeSend:t().soon));
-    return `<button class="platform ${cls}" data-platform="${id}"><span class="pic">${icon}</span><span class="pname">${name}</span><span class="pstate">${esc(st)}</span></button>`;
-  }).join('');
-  document.querySelectorAll('[data-platform]').forEach(b=>b.onclick=async()=>{
-    const id=b.dataset.platform,s=status[id]||{};
-    if(s.connected){
-      await fetch('/api/connect/'+id+'/disconnect',{method:'POST'}).catch(()=>{});
-      $('#connectMsg').textContent=t().disconnected;
-      openConnect();
-      return;
-    }
-    if(s.configured){location.href='/connect/'+id+'/start';return}
-    if(s.handoff){
-      dlg.close();
-      proposeApprovalCard(id,lastAnswer||(lang==='ar'?'رسالة جاهزة من الإمبراطور':'Ready message from Emperor'));
-      return;
-    }
-    $('#connectMsg').textContent=lang==='ar'
-      ?'هذه المنصة تحتاج تفعيل OAuth الرسمي مرة واحدة من مالك السيرفر (wrangler secret)، وبعدها تعمل بضغطة زر للجميع.'
-      :'This platform activates with a one-time OAuth secret on the Worker, then works in one tap for everyone.';
-  });
-  paintSites();
-}
-$('#connectBtn').onclick=openConnect;
+$('#connectBtn').onclick=()=>openSettings('connectors');
 $('#connectClose').onclick=()=>$('#connectDialog').close();
 $('#siteBtn').onclick=async()=>{
   const url=$('#siteUrl').value.trim();if(!url)return;
@@ -800,10 +907,10 @@ $('#siteBtn').onclick=async()=>{
     localStorage.setItem('emperor_sites',JSON.stringify(sites.slice(-12)));
     $('#siteUrl').value='';paintSites();
     $('#connectMsg').textContent=(lang==='ar'?'تم ربط الموقع بأمان: ':'Linked safely: ')+(d.title||d.url);
-  }catch{$('#connectMsg').textContent=lang==='ar'?'تعذّر ربط هذا الرابط. تأكد أنه موقع عام يبدأ بـ https.':'Could not link this URL. Ensure it is a public https website.'}
+  }catch{$('#connectMsg').textContent=lang==='ar'?'تعذّر ربط هذا الرابط.':'Could not link this URL.'}
 };
 document.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>{
   $('#connectDialog').close();
   proposeApprovalCard(b.dataset.share,lastAnswer||document.title);
 });
-if(new URLSearchParams(location.search).get('connected')){history.replaceState({},'',location.pathname);openConnect()}
+if(new URLSearchParams(location.search).get('connected')){history.replaceState({},'',location.pathname);openSettings('connectors')}

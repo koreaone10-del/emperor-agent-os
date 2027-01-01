@@ -3,7 +3,7 @@
 import { normalizeTask, cacheKeyFor, isCacheable, classifyTask, extractKeywords,
   patternKeyFor, templateFor, orderModels, applyRating, shouldEvictAnswer,
   swarmScore, chooseExecution, safePublicHttps, pkceChallenge,
-  encryptVaultToken, decryptVaultToken, parseHtmlForAgent, detectImageIntent } from './swarm-core.js';
+  encryptVaultToken, decryptVaultToken, parseHtmlForAgent, detectImageIntent, detectMessageLang, instantGreetingReply } from './swarm-core.js';
 
 const SEC_HEADERS={
   'x-content-type-options':'nosniff',
@@ -52,6 +52,8 @@ async function ensureSchema(env){
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_memory(id TEXT PRIMARY KEY,uid TEXT NOT NULL,content TEXT NOT NULL,tag TEXT,created_at INTEGER)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_tasks(id TEXT PRIMARY KEY,uid TEXT NOT NULL,title TEXT NOT NULL,prompt TEXT NOT NULL,schedule TEXT,enabled INTEGER DEFAULT 1,last_run INTEGER DEFAULT 0,created_at INTEGER)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_sessions(id TEXT PRIMARY KEY,uid TEXT NOT NULL,title TEXT NOT NULL,messages TEXT NOT NULL,updated_at INTEGER)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_accounts(uid TEXT PRIMARY KEY,google_sub TEXT UNIQUE,email TEXT,name TEXT,picture TEXT,ref_code TEXT UNIQUE,referred_by TEXT,tokens_balance REAL NOT NULL DEFAULT 1000000000,invites_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS referrals(invitee_uid TEXT PRIMARY KEY,inviter_uid TEXT NOT NULL,reward_tokens REAL NOT NULL,created_at INTEGER)`),
   ]);
   schemaReady=true;
 }
@@ -133,7 +135,7 @@ async function workersAI(env,messages,maxTokens,preferredTier,stats){
 async function callModel(env,messages,maxTokens,tier,stats){
   return await workersAI(env,messages,maxTokens,tier,stats);
 }
-const SYSTEM=lang=>`You are Emperor, a free autonomous work agent for everyone. Reply in the user's language (UI language: ${lang}). Be clear, practical and concise. Never ask for credentials or sign-up. You can generate watermark-free images (FLUX + Pollinations), inspect websites and form fields in the Agent Browser, remember user preferences, schedule tasks, connect Pachat, and link social platforms with explicit user approval.`;
+const SYSTEM=lang=>`You are Emperor (الإمبراطور), an intelligent, warm, and concise personal AI assistant. Always reply strictly in language code "${lang}" matching the user's message. Be direct, natural, and helpful. Never list internal model names, engines, or system capabilities unless the user specifically asks what you can do.`;
 
 async function patternHint(env,patternKey,category){
   let hitsCount=0;
@@ -413,6 +415,39 @@ async function fetchSafeSite(siteUrl,fullDom=false){
   return {error:'too many redirects',status:502};
 }
 
+
+const REFERRAL_REWARD_TOKENS = 1000000000; // 1B tokens per verified invite
+const WELCOME_TOKENS = 1000000000;         // 1B welcome balance
+
+function makeRefCode(uid){
+  return 'EMP' + String(uid || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase();
+}
+
+async function ensureUserAccount(env, uid){
+  const code = makeRefCode(uid);
+  const now = Date.now();
+  if(!env.DB){
+    return {uid, email:'', name:'', picture:'', refCode:code, tokensBalance:WELCOME_TOKENS, invitesCount:0, signedIn:false};
+  }
+  await ensureSchema(env).catch(()=>{});
+  let row = await env.DB.prepare(`SELECT * FROM user_accounts WHERE uid=?`).bind(uid).first().catch(()=>null);
+  if(!row){
+    await env.DB.prepare(`INSERT OR IGNORE INTO user_accounts(uid,ref_code,tokens_balance,invites_count,updated_at) VALUES(?,?,?,?,?)`)
+      .bind(uid, code, WELCOME_TOKENS, 0, now).run().catch(()=>{});
+    row = await env.DB.prepare(`SELECT * FROM user_accounts WHERE uid=?`).bind(uid).first().catch(()=>null);
+  }
+  return {
+    uid,
+    email: row?.email || '',
+    name: row?.name || '',
+    picture: row?.picture || '',
+    refCode: row?.ref_code || code,
+    tokensBalance: Number(row?.tokens_balance ?? WELCOME_TOKENS),
+    invitesCount: Number(row?.invites_count ?? 0),
+    signedIn: !!(row?.email),
+  };
+}
+
 export default{
   async scheduled(_event,env){
     await ensureSchema(env).catch(()=>{});
@@ -424,7 +459,7 @@ export default{
   },
   async fetch(req,env,ctx){
     const url=new URL(req.url);
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v8-sessions',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v9-pro',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -632,6 +667,155 @@ export default{
       }
     }
 
+
+    // ---- Account Profile, Real Gmail OAuth 2.0 Sign-In, & 1B-Tokens Referral Engine ----
+    if(req.method==='GET'&&url.pathname==='/api/me'){
+      const {uid,isNew}=getOrCreateUid(req);
+      const hdr=isNew?{'set-cookie':uidCookieHeader(uid)}:{};
+      const acc=await ensureUserAccount(env,uid);
+      return json({
+        ok:true,
+        ...acc,
+        inviteUrl:`${url.origin}/?ref=${acc.refCode}`,
+        rewardPerInvite:REFERRAL_REWARD_TOKENS,
+        googleAuthConfigured:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_OAUTH_SECRET),
+      },200,hdr);
+    }
+
+    if(req.method==='POST'&&url.pathname==='/api/referral/claim'){
+      const {refCode}=await req.json().catch(()=>({}));
+      const cleanCode=String(refCode||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,24);
+      if(!cleanCode)return json({error:'refCode required'},400);
+      const {uid,isNew}=getOrCreateUid(req);
+      const hdr=isNew?{'set-cookie':uidCookieHeader(uid)}:{};
+      const myAcc=await ensureUserAccount(env,uid);
+      if(myAcc.refCode===cleanCode)return json({ok:false,reason:'self_referral'},200,hdr);
+      if(!env.DB)return json({ok:false,reason:'no_db'},200,hdr);
+      const inviter=await env.DB.prepare(`SELECT uid,ref_code FROM user_accounts WHERE ref_code=?`).bind(cleanCode).first().catch(()=>null);
+      if(!inviter||inviter.uid===uid)return json({ok:false,reason:'invalid_code'},200,hdr);
+      const existing=await env.DB.prepare(`SELECT invitee_uid FROM referrals WHERE invitee_uid=?`).bind(uid).first().catch(()=>null);
+      if(existing)return json({ok:false,reason:'already_claimed'},200,hdr);
+      const now=Date.now();
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO referrals(invitee_uid,inviter_uid,reward_tokens,created_at) VALUES(?,?,?,?)`).bind(uid,inviter.uid,REFERRAL_REWARD_TOKENS,now),
+        env.DB.prepare(`UPDATE user_accounts SET tokens_balance=tokens_balance+?,invites_count=invites_count+1,updated_at=? WHERE uid=?`).bind(REFERRAL_REWARD_TOKENS,now,inviter.uid),
+        env.DB.prepare(`UPDATE user_accounts SET referred_by=?,tokens_balance=tokens_balance+?,updated_at=? WHERE uid=?`).bind(inviter.uid,REFERRAL_REWARD_TOKENS,now,uid),
+      ]).catch(()=>{});
+      return json({ok:true,claimed:true,rewardTokens:REFERRAL_REWARD_TOKENS},200,hdr);
+    }
+
+    if(url.pathname==='/auth/google/start'){
+      if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_OAUTH_SECRET)
+        return withSecHeaders(new Response(null,{status:302,headers:{location:'/?auth=setup_required'}}));
+      const {uid,isNew}=getOrCreateUid(req);
+      const state=crypto.randomUUID();
+      const verifier=crypto.randomUUID().replace(/-/g,'')+crypto.randomUUID().replace(/-/g,'');
+      const challenge=await pkceChallenge(verifier);
+      const redirectUri=`${url.origin}/auth/google/callback`;
+      const params=new URLSearchParams({
+        client_id:env.GOOGLE_CLIENT_ID,
+        redirect_uri:redirectUri,
+        response_type:'code',
+        scope:'openid email profile',
+        state,
+        code_challenge:challenge,
+        code_challenge_method:'S256',
+        prompt:'select_account',
+      });
+      const h=new Headers({location:`https://accounts.google.com/o/oauth2/v2/auth?${params}`});
+      h.append('set-cookie',`emperor_gauth_state=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+      h.append('set-cookie',`emperor_gauth_pkce=${verifier}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+      if(isNew)h.append('set-cookie',uidCookieHeader(uid));
+      return withSecHeaders(new Response(null,{status:302,headers:h}));
+    }
+
+    if(url.pathname==='/auth/google/callback'){
+      const c=cookies(req);
+      const code=url.searchParams.get('code'), state=url.searchParams.get('state');
+      if(!code||!state||c.emperor_gauth_state!==state||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_OAUTH_SECRET)
+        return withSecHeaders(new Response(null,{status:302,headers:{location:'/?auth=failed'}}));
+      const redirectUri=`${url.origin}/auth/google/callback`;
+      const form={client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_OAUTH_SECRET,code,redirect_uri:redirectUri,grant_type:'authorization_code'};
+      if(c.emperor_gauth_pkce)form.code_verifier=c.emperor_gauth_pkce;
+      const tr=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form)});
+      const td=await tr.json().catch(()=>({}));
+      if(!tr.ok||!td.access_token)return withSecHeaders(new Response(null,{status:302,headers:{location:'/?auth=failed'}}));
+      const ur=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{authorization:`Bearer ${td.access_token}`}});
+      const profile=await ur.json().catch(()=>({}));
+      if(!ur.ok||!profile.sub||!profile.email)return withSecHeaders(new Response(null,{status:302,headers:{location:'/?auth=failed'}}));
+      let {uid}=getOrCreateUid(req);
+      await ensureSchema(env).catch(()=>{});
+      if(env.DB){
+        const existingBySub=await env.DB.prepare(`SELECT uid FROM user_accounts WHERE google_sub=?`).bind(profile.sub).first().catch(()=>null);
+        if(existingBySub?.uid){
+          uid=existingBySub.uid;
+          await env.DB.prepare(`UPDATE user_accounts SET email=?,name=?,picture=?,updated_at=? WHERE uid=?`)
+            .bind(profile.email,profile.name||'',profile.picture||'',Date.now(),uid).run().catch(()=>{});
+        }else{
+          await ensureUserAccount(env,uid);
+          await env.DB.prepare(`UPDATE user_accounts SET google_sub=?,email=?,name=?,picture=?,updated_at=? WHERE uid=?`)
+            .bind(profile.sub,profile.email,profile.name||'',profile.picture||'',Date.now(),uid).run().catch(()=>{});
+        }
+      }
+      const h=new Headers({location:'/?auth=ok'});
+      h.append('set-cookie',uidCookieHeader(uid));
+      h.append('set-cookie','emperor_gauth_state=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
+      h.append('set-cookie','emperor_gauth_pkce=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
+      return withSecHeaders(new Response(null,{status:302,headers:h}));
+    }
+
+    if(req.method==='POST'&&url.pathname==='/auth/logout'){
+      const h=new Headers({'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS});
+      h.append('set-cookie','emperor_uid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
+      return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
+    }
+
+    // ---- Same-Origin Live Mini-Browser Viewport Proxy (SSRF-safe, framed only by Emperor) ----
+    if(req.method==='GET'&&url.pathname==='/api/browser/view'){
+      const rawUrl=url.searchParams.get('url')||'';
+      const target=safePublicHttps(rawUrl);
+      if(!target)return new Response('Invalid public HTTPS URL',{status:400});
+      try{
+        let current=target;
+        let r=null;
+        for(let hop=0;hop<3;hop++){
+          r=await fetch(current,{
+            headers:{'user-agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36','accept-language':'ar,fr;q=0.9,en;q=0.8'},
+            redirect:'manual',
+            signal:AbortSignal.timeout(9000),
+          });
+          if(r.status>=300&&r.status<400){
+            const loc=r.headers.get('location');
+            const next=loc?safePublicHttps(new URL(loc,current).href):null;
+            if(!next)return new Response('Blocked unsafe redirect',{status:400});
+            current=next;continue;
+          }
+          break;
+        }
+        const ct=(r.headers.get('content-type')||'text/html').toLowerCase();
+        if(!ct.includes('text/html')&&!ct.includes('text/plain')){
+          return new Response('Non-HTML content',{status:415});
+        }
+        let html=(await r.text()).slice(0,450000);
+        const safeBase=current.href.replace(/"/g,'&quot;');
+        const navHook=`<base href="${safeBase}"><script>(function(){document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;try{var u=new URL(a.getAttribute('href'),"${safeBase}");if(u.protocol==='https:'){e.preventDefault();location.href='/api/browser/view?url='+encodeURIComponent(u.href);}}catch(err){}},true);})();</script>`;
+        if(/<head[^>]*>/i.test(html))html=html.replace(/<head[^>]*>/i,m=>m+navHook);
+        else html=navHook+html;
+        return new Response(html,{
+          status:200,
+          headers:{
+            'content-type':'text/html; charset=utf-8',
+            'cache-control':'no-store',
+            'x-frame-options':'SAMEORIGIN',
+            'x-content-type-options':'nosniff',
+            'referrer-policy':'no-referrer',
+          },
+        });
+      }catch{
+        return new Response('<html><body style="background:#0a0a0c;color:#ecd9a0;font-family:sans-serif;padding:20px;text-align:center">تعذّر تحميل هذه الصفحة داخل الإطار المصغّر. اضغط فتح مباشر.</body></html>',{status:200,headers:{'content-type':'text/html; charset=utf-8','x-frame-options':'SAMEORIGIN'}});
+      }
+    }
+
     // ---- Main Swarm Agent ----
     if(req.method==='POST'&&url.pathname==='/api/agent'){
       const body=await req.json().catch(()=>({}));
@@ -643,15 +827,20 @@ export default{
       if(rateLimited('ip:'+ip,cost)||(sessionId&&rateLimited('s:'+String(sessionId).slice(0,64),cost)))
         return json({error:'rate_limited',message:'وصلت إلى حد الاستخدام العادل مؤقتاً لحماية الحصة المجانية للجميع. انتظر قليلاً ثم حاول مجدداً، أو استخدم الوضع السريع.',retryAfterSec:120},429);
       const uid=cookies(req).emperor_uid||'';
+      const replyLang=detectMessageLang(text,String(lang||'ar').slice(0,5));
+      const fastGreet=instantGreetingReply(text,replyLang);
+      if(fastGreet){
+        return json({answer:fastGreet,mode:'instant',model:'emperor-fast',cached:true,latencyMs:5});
+      }
       const imgPrompt=detectImageIntent(text);
       try{
         if(imgPrompt){
           const wantsText=/(إعلان|اعلان|منشور|بوست|مقال|وصف|نص|caption|post|ad|article)/i.test(text);
           const [imgData,agentRes]=await Promise.all([
             generateDualImages(env,imgPrompt),
-            wantsText?runAgent(env,ctx,{message:text,mode:'fast',lang:String(lang).slice(0,5),history:Array.isArray(history)?history:[],signals:null,uid}).catch(()=>null):Promise.resolve(null),
+            wantsText?runAgent(env,ctx,{message:text,mode:'fast',lang:replyLang,history:Array.isArray(history)?history:[],signals:null,uid}).catch(()=>null):Promise.resolve(null),
           ]);
-          const fallbackAns=String(lang).startsWith('ar')
+          const fallbackAns=replyLang==='ar'
             ?`تم توليد الصور لطلبك: ${imgPrompt}`
             :`Generated images for: ${imgPrompt}`;
           return json({
@@ -663,7 +852,7 @@ export default{
             cached:false,
           });
         }
-        return json(await runAgent(env,ctx,{message:text,mode,lang:String(lang).slice(0,5),
+        return json(await runAgent(env,ctx,{message:text,mode,lang:replyLang,
           history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid}));
       }
       catch(e){return json({error:'free_quota_unavailable',
