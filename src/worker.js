@@ -3,7 +3,7 @@
 import { normalizeTask, cacheKeyFor, isCacheable, classifyTask, extractKeywords,
   patternKeyFor, templateFor, orderModels, applyRating, shouldEvictAnswer,
   swarmScore, chooseExecution, safePublicHttps, pkceChallenge,
-  encryptVaultToken, decryptVaultToken, parseHtmlForAgent } from './swarm-core.js';
+  encryptVaultToken, decryptVaultToken, parseHtmlForAgent, detectImageIntent } from './swarm-core.js';
 
 const SEC_HEADERS={
   'x-content-type-options':'nosniff',
@@ -20,8 +20,8 @@ const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),
   status,
   headers:{'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS,...extraHeaders},
 });
-const MODEL_TIERS={light:'@cf/ibm-granite/granite-4.0-h-micro',main:'@cf/meta/llama-4-scout-17b-16e-instruct',strong:'@cf/meta/llama-3.3-70b-instruct-fp8-fast'};
-const ALL_MODELS=[...Object.values(MODEL_TIERS),'@cf/qwen/qwen2.5-coder-32b-instruct'];
+const MODEL_TIERS={light:'@cf/zai-org/glm-4.7-flash',main:'@cf/qwen/qwen3.8-27b',strong:'@cf/qwen/qwen3.8-27b'};
+const ALL_MODELS=['@cf/qwen/qwen3.8-27b','@cf/zai-org/glm-4.7-flash','@cf/meta/llama-3.3-70b-instruct-fp8-fast','@cf/meta/llama-4-scout-17b-16e-instruct'];
 const FLUX_MODEL='@cf/black-forest-labs/flux-1-schnell';
 const CACHE_TTL_SEC=7*24*3600;
 const ACTION_TTL_MS=5*60*1000;
@@ -51,6 +51,7 @@ async function ensureSchema(env){
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS pending_actions(id TEXT PRIMARY KEY,uid TEXT NOT NULL,provider TEXT NOT NULL,action_type TEXT NOT NULL,summary TEXT,payload TEXT,status TEXT NOT NULL,created_at INTEGER,expires_at INTEGER)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_memory(id TEXT PRIMARY KEY,uid TEXT NOT NULL,content TEXT NOT NULL,tag TEXT,created_at INTEGER)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_tasks(id TEXT PRIMARY KEY,uid TEXT NOT NULL,title TEXT NOT NULL,prompt TEXT NOT NULL,schedule TEXT,enabled INTEGER DEFAULT 1,last_run INTEGER DEFAULT 0,created_at INTEGER)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_sessions(id TEXT PRIMARY KEY,uid TEXT NOT NULL,title TEXT NOT NULL,messages TEXT NOT NULL,updated_at INTEGER)`),
   ]);
   schemaReady=true;
 }
@@ -423,7 +424,7 @@ export default{
   },
   async fetch(req,env,ctx){
     const url=new URL(req.url);
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v7-muse',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v8-sessions',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -593,6 +594,44 @@ export default{
       }catch(e){return json({error:'agent busy',detail:String(e).slice(0,120)},503)}
     }
 
+
+    // ---- Saved Per-User Chat Sessions (D1 isolated) ----
+    if(url.pathname==='/api/sessions'){
+      const {uid,isNew}=getOrCreateUid(req);
+      const hdr=isNew?{'set-cookie':uidCookieHeader(uid)}:{};
+      await ensureSchema(env).catch(()=>{});
+      if(req.method==='GET'){
+        let items=[];
+        if(env.DB){
+          const {results}=await env.DB.prepare(`SELECT id,title,messages,updated_at FROM user_sessions WHERE uid=? ORDER BY updated_at DESC LIMIT 30`).bind(uid).all().catch(()=>({results:[]}));
+          items=(results||[]).map(r=>({id:r.id,title:r.title,messages:JSON.parse(r.messages||'[]'),updatedAt:r.updated_at}));
+        }
+        return json({ok:true,items},200,hdr);
+      }
+      if(req.method==='POST'){
+        const {id:rawId,title,messages}=await req.json().catch(()=>({}));
+        const sid=String(rawId||crypto.randomUUID()).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,64);
+        const cleanMsgs=Array.isArray(messages)?messages.slice(-40).map(m=>({
+          role:m.role==='user'?'user':'assistant',
+          content:String(m.content||'').slice(0,3000),
+          images:Array.isArray(m.images)?m.images.slice(0,2).map(im=>({engine:String(im.engine||''),url:String(im.url||'').slice(0,220000)})):undefined,
+        })):[];
+        const cleanTitle=String(title||(cleanMsgs[0]?.content||'جلسة جديدة')).trim().slice(0,80);
+        const now=Date.now();
+        if(env.DB){
+          await env.DB.prepare(`INSERT INTO user_sessions(id,uid,title,messages,updated_at) VALUES(?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title,messages=excluded.messages,updated_at=excluded.updated_at WHERE user_sessions.uid=excluded.uid`)
+            .bind(sid,uid,cleanTitle,JSON.stringify(cleanMsgs),now).run().catch(()=>{});
+        }
+        return json({ok:true,id:sid,title:cleanTitle,updatedAt:now},200,hdr);
+      }
+      if(req.method==='DELETE'){
+        const sid=url.searchParams.get('id')||'';
+        if(env.DB&&sid)await env.DB.prepare(`DELETE FROM user_sessions WHERE id=? AND uid=?`).bind(sid,uid).run().catch(()=>{});
+        return json({ok:true,deleted:sid},200,hdr);
+      }
+    }
+
     // ---- Main Swarm Agent ----
     if(req.method==='POST'&&url.pathname==='/api/agent'){
       const body=await req.json().catch(()=>({}));
@@ -604,8 +643,29 @@ export default{
       if(rateLimited('ip:'+ip,cost)||(sessionId&&rateLimited('s:'+String(sessionId).slice(0,64),cost)))
         return json({error:'rate_limited',message:'وصلت إلى حد الاستخدام العادل مؤقتاً لحماية الحصة المجانية للجميع. انتظر قليلاً ثم حاول مجدداً، أو استخدم الوضع السريع.',retryAfterSec:120},429);
       const uid=cookies(req).emperor_uid||'';
-      try{return json(await runAgent(env,ctx,{message:text,mode,lang:String(lang).slice(0,5),
-        history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid}))}
+      const imgPrompt=detectImageIntent(text);
+      try{
+        if(imgPrompt){
+          const wantsText=/(إعلان|اعلان|منشور|بوست|مقال|وصف|نص|caption|post|ad|article)/i.test(text);
+          const [imgData,agentRes]=await Promise.all([
+            generateDualImages(env,imgPrompt),
+            wantsText?runAgent(env,ctx,{message:text,mode:'fast',lang:String(lang).slice(0,5),history:Array.isArray(history)?history:[],signals:null,uid}).catch(()=>null):Promise.resolve(null),
+          ]);
+          const fallbackAns=String(lang).startsWith('ar')
+            ?`تم توليد الصور لطلبك: ${imgPrompt}`
+            :`Generated images for: ${imgPrompt}`;
+          return json({
+            answer:agentRes?.answer||fallbackAns,
+            images:imgData.images||[],
+            promptEn:imgData.promptEn,
+            mode:'image-swarm',
+            model:agentRes?.model||FLUX_MODEL,
+            cached:false,
+          });
+        }
+        return json(await runAgent(env,ctx,{message:text,mode,lang:String(lang).slice(0,5),
+          history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid}));
+      }
       catch(e){return json({error:'free_quota_unavailable',
         message:'حصة السرب المجانية مشغولة أو منتهية مؤقتاً. انتظر قليلاً ثم أعد المحاولة، أو جرّب الوضع السريع — والمهام المكررة تُجاب فوراً من ذاكرة السرب.',
         retryAfterSec:60,detail:String(e).slice(0,200)},503)}

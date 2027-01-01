@@ -245,9 +245,14 @@ export function detectExternalAction(text) {
 // ---- v6 Agentic Intents (Image Gen, Memory, Scheduled Tasks, Browser DOM Inspector) ----
 export function detectImageIntent(text) {
   const s = String(text || '').trim();
-  const re = /^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|generate|create|draw|make)\s+(لي\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|an?\s+image|a\s+photo|picture|logo|poster)/i;
-  if (re.test(s) || /(توليد صورة|توليد صوره|ولد لي صورة|ارسم لي|image of|draw me)/i.test(s)) {
-    return s.replace(re, '').trim() || s;
+  if (!s || /^(ما هي|ما هو|اشرح|كيف أعمل|what is|explain)/i.test(s)) return null;
+  const re = /^(ارسم|ولّد|ولد|صمم|اصنع|أنشئ|انشئ|اعمل|سوي|أعطني|اعطني|إعلان|اعلان|generate|create|draw|make)\s+(لي\s+)?(صورة|صوره|تصميم|شعار|غلاف|بوستر|an?\s+image|a\s+photo|picture|logo|poster)/i;
+  if (re.test(s)) return s.replace(re, '').replace(/^(لـ|ل|عن|من|of|for)\s*/i, '').trim() || s;
+  if (/^(صورة|صوره|بوستر|شعار|غلاف)\s+(.{3,})/i.test(s)) {
+    return s.replace(/^(صورة|صوره|بوستر|شعار|غلاف)\s+(لـ|ل|عن)?\s*/i, '').trim() || s;
+  }
+  if (/(إعلان صورة|اعلان صورة|توليد صورة|توليد صوره|مع صورة|مع صوره|ولد لي صورة|ارسم لي|صمم لي|image of|draw me|with an? image|generate an? image)/i.test(s)) {
+    return s;
   }
   return null;
 }

@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" translate="no" class="notranslate">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>الإمبراطور</title>
 <meta name="description" content="وكيل سرب مجاني. اكتب مهمتك فقط.">
@@ -11,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="notranslate">
 <div class="glow glow-a"></div><div class="glow glow-b"></div>
 
 <header>
@@ -20,8 +21,8 @@
     <strong id="brandName">الإمبراطور</strong>
   </div>
   <div class="head-end">
-    <button id="studioBtn" class="icon-btn" aria-label="بيئة الوكيل والمتصفح" title="بيئة الوكيل والمتصفح والذاكرة والمهام">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg>
+    <button id="sessionsBtn" class="icon-btn" aria-label="الجلسات المحفوظة" title="الجلسات المحفوظة">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h14"/></svg>
     </button>
     <button id="connectBtn" class="icon-btn" aria-label="ربط التطبيقات والمواقع" title="ربط التطبيقات والمواقع">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 13.5a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5M13.5 10.5a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg>
@@ -74,7 +75,7 @@
       <button id="modeSwarm" class="active" role="tab" aria-selected="true">سرب</button>
       <button id="modeFast" role="tab" aria-selected="false">سريع</button>
     </div>
-    <textarea id="input" rows="1" placeholder="اكتب مهمتك…" aria-label="مهمتك" autocomplete="off"></textarea>
+    <textarea id="input" rows="1" placeholder="اكتب مهمتك…" aria-label="مهمتك" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
     <button id="send" aria-label="إرسال">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6.5 6.5L12 5l6.5 6.5"/></svg>
     </button>
@@ -96,7 +97,7 @@
     <button data-share="x">X</button><button data-share="facebook">Facebook</button>
   </div>
 </dialog>
-<dialog id="studioDialog" aria-label="بيئة الوكيل والمتصفح"></dialog>
+<dialog id="sessionsDialog" aria-label="الجلسات المحفوظة"></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>
