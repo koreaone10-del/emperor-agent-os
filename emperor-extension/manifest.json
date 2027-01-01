@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Emperor Live Browser Agent",
+  "version": "1.0.0",
+  "description": "Free swarm AI browser agent powered by Emperor Agent OS. Runs directly in your logged-in browser with instant user takeover.",
+  "permissions": ["activeTab", "scripting", "storage", "tabs"],
+  "host_permissions": [
+    "https://emperor-agent-os.koreaone10.workers.dev/*",
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "Emperor Live Agent",
+    "default_popup": "panel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

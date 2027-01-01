@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ar" dir="rtl" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الإمبراطور — وكيل المتصفح الحي</title>
+<style>
+  :root{--bg:#050505;--ink:#f5efe3;--muted:#a79e8c;--gold:#d4af37;--champagne:#ecd9a0;--line:rgba(212,175,55,.25)}
+  *{box-sizing:border-box}
+  body{margin:0;width:360px;min-height:460px;background:var(--bg);color:var(--ink);
+    font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--champagne);font-size:15px}
+  .status{font-size:12px;color:#34d399}
+  textarea{width:100%;min-height:66px;background:rgba(255,255,255,.04);border:1px solid var(--line);
+    border-radius:14px;padding:10px 12px;color:var(--ink);font:inherit;font-size:14px;resize:none;outline:none}
+  .row{display:flex;gap:8px}
+  button{flex:1;border:none;border-radius:99px;padding:10px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .btn-go{color:#171204;background:linear-gradient(135deg,var(--champagne),var(--gold))}
+  .btn-pause{background:transparent;border:1px solid var(--line);color:var(--champagne)}
+  .log{flex:1;overflow-y:auto;max-height:260px;display:flex;flex-direction:column;gap:8px;
+    background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:10px}
+  .step{font-size:13px;line-height:1.6;padding:8px 10px;border-radius:10px;background:rgba(212,175,55,.07);border-inline-start:2px solid var(--gold)}
+  .step.ask{background:rgba(96,165,250,.12);border-inline-start-color:#60a5fa}
+  .step.done{background:rgba(52,211,153,.12);border-inline-start-color:#34d399}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="brand">الإمبراطور · الوكيل الحي</div>
+    <span id="status" class="status">جاهز</span>
+  </div>
+  <textarea id="goal" placeholder="اكتب المهمة للمتصفح (مثال: ابحث في يوتيوب عن آخر أخبار الذكاء الاصطناعي، أو افتح GitHub)…"></textarea>
+  <div class="row">
+    <button id="runBtn" class="btn-go">تنفيذ المهمة</button>
+    <button id="pauseBtn" class="btn-pause" disabled>تدخّل / إيقاف</button>
+  </div>
+  <div id="log" class="log"></div>
+  <script src="panel.js"></script>
+</body>
+</html>

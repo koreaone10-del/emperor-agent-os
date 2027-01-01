@@ -68,24 +68,23 @@ function createMockD1() {
   };
 }
 
-function createMockAI() {
+function createMockAI(customHandler) {
   return {
-    async run(model) {
+    async run(model, input) {
+      if (customHandler) return customHandler(model, input);
       if (model.includes('flux')) return { image: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' };
       return { response: 'Algerian military jet flying over Paris at sunset, realistic photography' };
     },
   };
 }
 
-test('e2e v9: "مرحبا" replies instantly in ARABIC even when UI lang is French, without leaking internal tools', async () => {
+test('e2e v10: "مرحبا" replies instantly in ARABIC even when UI lang is French, without leaking internal tools', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
-  const t0 = Date.now();
   const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ message: 'مرحبا', mode: 'swarm', lang: 'fr', history: [] }),
   }), env, { waitUntil() {} });
-  const elapsed = Date.now() - t0;
   const d = await res.json();
   assert.equal(res.status, 200);
   assert.equal(d.mode, 'instant');
@@ -93,7 +92,7 @@ test('e2e v9: "مرحبا" replies instantly in ARABIC even when UI lang is Fren
   assert.ok(!/FLUX|Pollinations|Agent Browser|Bonjour/i.test(d.answer), 'Must not reply in French or leak internal tools');
 });
 
-test('e2e v9: /api/agent generates BOTH FLUX.1 and Pollinations images for Arabic ad prompt', async () => {
+test('e2e v10: /api/agent generates BOTH FLUX.1 and Pollinations images for Arabic ad prompt', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
     method: 'POST',
@@ -112,7 +111,7 @@ test('e2e v9: /api/agent generates BOTH FLUX.1 and Pollinations images for Arabi
   assert.ok(data.images[1].url.includes('nologo=true'));
 });
 
-test('e2e v9: Referral system credits +1B (1,000,000,000) tokens per verified invite and blocks duplicates', async () => {
+test('e2e v10: Referral system credits +1B (1,000,000,000) tokens per verified invite and blocks duplicates', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const r1 = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/me'), env, { waitUntil() {} });
   const inviterCookie = r1.headers.get('set-cookie').split(';')[0];
@@ -150,7 +149,7 @@ test('e2e v9: Referral system credits +1B (1,000,000,000) tokens per verified in
   assert.equal(dupData.reason, 'already_claimed');
 });
 
-test('e2e v9: /api/sessions saves, lists, and deletes user chat sessions', async () => {
+test('e2e v10: /api/sessions saves, lists, and deletes user chat sessions', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const saveRes = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/sessions', {
     method: 'POST',
@@ -165,11 +164,66 @@ test('e2e v9: /api/sessions saves, lists, and deletes user chat sessions', async
   assert.equal((await afterRes.json()).items.length, 0);
 });
 
-test('e2e v9: /api/health returns v9-pro with freeOnly and version 5', async () => {
+test('e2e v10: /api/health returns v10-agent with freeOnly and version 5', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const d = await (await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/health'), env, { waitUntil() {} })).json();
   assert.equal(d.ok, true);
-  assert.equal(d.release, 'v9-pro');
+  assert.equal(d.release, 'v10-agent');
   assert.equal(d.version, 5);
   assert.equal(d.freeOnly, true);
+});
+
+test('e2e v10: /api/browser/act returns structured DOM action with CORS headers', async () => {
+  const env = {
+    DB: createMockD1(),
+    AI: createMockAI(async () => ({
+      response: JSON.stringify({ action: 'type', elementId: 2, value: 'Emperor OS', reason: 'الكتابة في خانة البحث' }),
+    })),
+  };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/browser/act', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      goal: 'ابحث عن Emperor OS في يوتيوب',
+      url: 'https://www.youtube.com/',
+      title: 'YouTube',
+      elements: [{ id: 1, tag: 'button', type: 'button', text: 'Home' }, { id: 2, tag: 'input', type: 'text', text: 'Search' }],
+      steps: [],
+      lang: 'ar',
+    }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(d.ok, true);
+  assert.equal(d.action, 'type');
+  assert.equal(d.elementId, 2);
+  assert.equal(d.value, 'Emperor OS');
+});
+
+test('e2e v10: /api/browser/act hard safety gate forces ask_user on password inputs', async () => {
+  const env = {
+    DB: createMockD1(),
+    AI: createMockAI(async () => ({
+      response: JSON.stringify({ action: 'type', elementId: 5, value: 'secret123', reason: 'إدخال كلمة المرور' }),
+    })),
+  };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/browser/act', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      goal: 'سجل الدخول لحسابي',
+      url: 'https://github.com/login',
+      title: 'Sign in',
+      elements: [{ id: 5, tag: 'input', type: 'password', text: 'Password' }],
+      steps: [],
+      lang: 'ar',
+    }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.ok, true);
+  assert.equal(d.action, 'ask_user');
+  assert.equal(d.elementId, 5);
+  assert.equal(d.value, null);
 });

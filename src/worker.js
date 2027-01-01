@@ -459,7 +459,7 @@ export default{
   },
   async fetch(req,env,ctx){
     const url=new URL(req.url);
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v9-pro',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v10-agent',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -768,6 +768,58 @@ export default{
       const h=new Headers({'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS});
       h.append('set-cookie','emperor_uid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
       return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
+    }
+
+
+    // ---- Nanobrowser-style Live Extension Browser Agent Action Loop (CORS-enabled) ----
+    if(url.pathname==='/api/browser/act'){
+      const cors={'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type'};
+      if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+      if(req.method!=='POST')return json({error:'method not allowed'},405,cors);
+      const {goal='',url:pageUrl='',title='',elements=[],steps=[],lang='ar'}=await req.json().catch(()=>({}));
+      const cleanGoal=String(goal||'').trim().slice(0,500);
+      if(!cleanGoal)return json({error:'goal required'},400,cors);
+      const safeElems=Array.isArray(elements)?elements.slice(0,55).map(e=>({
+        id:Number(e.id),
+        tag:String(e.tag||'').slice(0,16),
+        type:String(e.type||'').slice(0,20),
+        text:String(e.text||e.placeholder||e.aria||'').slice(0,80),
+      })):[];
+      const replyLang=detectMessageLang(cleanGoal,String(lang||'ar').slice(0,5));
+      const stats=await loadModelStats(env);
+      const sys=`You are Emperor Live Browser Agent controlling a real logged-in browser tab.
+Given the user's goal, current URL, and numbered interactive DOM elements, output ONLY valid JSON (no markdown fences) with this exact schema:
+{"action":"click"|"type"|"navigate"|"scroll"|"ask_user"|"done","elementId":number|null,"value":string|null,"reason":"short explanation in ${replyLang}"}
+Rules:
+- Use "type" with elementId and value to fill search/text boxes.
+- Use "click" with elementId to click buttons/links.
+- Use "navigate" with value="https://..." if the user wants to go to a different website.
+- Use "scroll" with value="down" or "up" if needed.
+- ALWAYS use "ask_user" for passwords, 2FA codes, payments, or irreversible deletes.
+- Use "done" when the goal is completed.`;
+      const userMsg=`Goal: ${cleanGoal}
+Current URL: ${String(pageUrl).slice(0,300)}
+Page Title: ${String(title).slice(0,120)}
+Previous steps: ${JSON.stringify((steps||[]).slice(-5))}
+Interactive Elements:
+${JSON.stringify(safeElems)}`;
+      try{
+        const r=await callModel(env,[{role:'system',content:sys},{role:'user',content:userMsg}],260,'main',stats);
+        let parsed=null;
+        const m=String(r.text||'').match(/\{[\s\S]*\}/);
+        if(m){try{parsed=JSON.parse(m[0])}catch{}}
+        if(!parsed||!parsed.action){
+          parsed={action:'ask_user',elementId:null,value:null,reason:String(r.text||'').slice(0,200)};
+        }
+        // Hard safety gate: never auto-type into password fields
+        const targetEl=safeElems.find(e=>e.id===Number(parsed.elementId));
+        if(targetEl&&targetEl.type==='password'){
+          parsed={action:'ask_user',elementId:targetEl.id,value:null,reason:replyLang==='ar'?'هذه خانة كلمة مرور — يرجى إدخالها بنفسك بأمان ثم الضغط على متابعة.':'Password field detected — please enter it yourself safely, then resume.'};
+        }
+        return json({ok:true,...parsed,model:r.model},200,cors);
+      }catch(e){
+        return json({error:'browser agent busy',detail:String(e).slice(0,120)},503,cors);
+      }
     }
 
     // ---- Same-Origin Live Mini-Browser Viewport Proxy (SSRF-safe, framed only by Emperor) ----
