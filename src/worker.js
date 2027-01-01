@@ -448,6 +448,74 @@ async function ensureUserAccount(env, uid){
   };
 }
 
+
+// --- v11 Cloudflare Browser Run (Real Cloud Chrome CDP) helpers ---
+async function openCdpSocket(webSocketFetcher){
+  const res=await webSocketFetcher.fetch('http://host',{headers:{Upgrade:'websocket'}});
+  if(!res||!res.webSocket)throw new Error('Browser Run did not return a WebSocket');
+  res.webSocket.accept();
+  return res.webSocket;
+}
+let _cdpSeq=0;
+function sendCdpCommand(socket,method,params={}){
+  return new Promise((resolve,reject)=>{
+    const id=++_cdpSeq;
+    const timer=setTimeout(()=>{cleanup();reject(new Error(`CDP timeout: ${method}`))},18000);
+    const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onMsg);socket.removeEventListener('close',onClose)};
+    const onClose=()=>{cleanup();reject(new Error('CDP socket closed'))};
+    const onMsg=(ev)=>{
+      try{
+        const m=JSON.parse(String(ev.data));
+        if(m.id!==id)return;
+        cleanup();
+        if(m.error)reject(new Error(m.error.message||'CDP error'));
+        else resolve(m.result||{});
+      }catch{}
+    };
+    socket.addEventListener('message',onMsg);
+    socket.addEventListener('close',onClose);
+    try{socket.send(JSON.stringify({id,method,params}))}catch(e){cleanup();reject(e)}
+  });
+}
+const sleepMs=(ms)=>new Promise(r=>setTimeout(r,ms));
+async function cdpCaptureState(socket){
+  const shot=await sendCdpCommand(socket,'Page.captureScreenshot',{format:'jpeg',quality:76});
+  const meta=await sendCdpCommand(socket,'Runtime.evaluate',{
+    expression:'JSON.stringify({url:location.href,title:document.title})',
+    returnByValue:true
+  }).catch(()=>({result:{value:'{}'}}));
+  let parsed={};
+  try{parsed=JSON.parse(meta?.result?.value||'{}')}catch{}
+  return {
+    frame:shot?.data?`data:image/jpeg;base64,${shot.data}`:'',
+    url:parsed.url||'',
+    title:parsed.title||''
+  };
+}
+async function cdpExtractElements(socket){
+  const expr=`(()=>{
+    const out=[];const sel='a,button,input,textarea,select,[role="button"],[role="link"],[role="searchbox"]';
+    let idx=0;
+    for(const el of document.querySelectorAll(sel)){
+      const r=el.getBoundingClientRect();
+      if(r.width<6||r.height<6||r.bottom<0||r.top>window.innerHeight)continue;
+      idx++;
+      out.push({
+        id:idx,
+        tag:el.tagName.toLowerCase(),
+        type:(el.getAttribute('type')||'').toLowerCase(),
+        text:(el.innerText||el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.value||'').trim().slice(0,80),
+        x:Math.round(r.left+r.width/2),
+        y:Math.round(r.top+r.height/2)
+      });
+      if(out.length>=45)break;
+    }
+    return JSON.stringify(out);
+  })()`;
+  const res=await sendCdpCommand(socket,'Runtime.evaluate',{expression:expr,returnByValue:true}).catch(()=>({result:{value:'[]'}}));
+  try{return JSON.parse(res?.result?.value||'[]')}catch{return []}
+}
+
 export default{
   async scheduled(_event,env){
     await ensureSchema(env).catch(()=>{});
@@ -459,7 +527,110 @@ export default{
   },
   async fetch(req,env,ctx){
     const url=new URL(req.url);
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v10-agent',swarm:true,freeOnly:true,
+    // --- v12 Same-Origin Scramjet 2.x WASM/JS Asset Proxy (Edge-Cached) ---
+    if(url.pathname.startsWith('/scram/')){
+      const SCRAM_MAP={
+        '/scram/scramjet.js':{url:'https://cdn.jsdelivr.net/npm/@mercuryworkshop/scramjet@2.1.0/dist/scramjet.js',ct:'application/javascript; charset=utf-8'},
+        '/scram/scramjet.wasm':{url:'https://cdn.jsdelivr.net/npm/@mercuryworkshop/scramjet@2.1.0/dist/scramjet.wasm',ct:'application/wasm'},
+        '/scram/controller.api.js':{url:'https://cdn.jsdelivr.net/npm/@mercuryworkshop/scramjet-controller@0.1.0/dist/controller.api.js',ct:'application/javascript; charset=utf-8'},
+        '/scram/controller.inject.js':{url:'https://cdn.jsdelivr.net/npm/@mercuryworkshop/scramjet-controller@0.1.0/dist/controller.inject.js',ct:'application/javascript; charset=utf-8'},
+        '/scram/controller.sw.js':{url:'https://cdn.jsdelivr.net/npm/@mercuryworkshop/scramjet-controller@0.1.0/dist/controller.sw.js',ct:'application/javascript; charset=utf-8'},
+        '/scram/bare-transport.mjs':{url:'https://cdn.jsdelivr.net/npm/@mercuryworkshop/bare-transport@1.0.0/+esm',ct:'application/javascript; charset=utf-8'},
+      };
+      const item=SCRAM_MAP[url.pathname];
+      if(!item)return new Response('Not found',{status:404});
+      const up=await fetch(item.url,{cf:{cacheTtl:86400,cacheEverything:true}}).catch(()=>null);
+      if(!up||!up.ok)return new Response('Upstream asset unavailable',{status:502});
+      return new Response(up.body,{status:200,headers:{
+        'content-type':item.ct,
+        'cache-control':'public, max-age=86400',
+        'service-worker-allowed':'/',
+        'access-control-allow-origin':'*'
+      }});
+    }
+    // --- v12 Built-in Bare Server v3 (/bare/ and /bare/v3/) for Scramjet 2.x ---
+    if(url.pathname==='/bare'||url.pathname==='/bare/'){
+      return new Response(JSON.stringify({
+        versions:['v3'],
+        language:'CloudflareWorker',
+        memoryUsage:0,
+        project:{name:'emperor-bare',description:'Emperor OS Built-in Bare v3 Server',version:'3.0.0'}
+      }),{status:200,headers:{
+        'content-type':'application/json',
+        'access-control-allow-origin':'*',
+        'access-control-allow-headers':'*',
+        'access-control-allow-methods':'GET,POST,PUT,DELETE,PATCH,HEAD,OPTIONS',
+        'access-control-expose-headers':'*'
+      }});
+    }
+    if(url.pathname==='/bare/v3'||url.pathname==='/bare/v3/'){
+      const bareCors={
+        'access-control-allow-origin':'*',
+        'access-control-allow-headers':'*',
+        'access-control-allow-methods':'GET,POST,PUT,DELETE,PATCH,HEAD,OPTIONS',
+        'access-control-expose-headers':'*'
+      };
+      if(req.method==='OPTIONS')return new Response(null,{status:204,headers:bareCors});
+      const rawTarget=req.headers.get('x-bare-url')||'';
+      const safeTarget=safePublicHttps(rawTarget);
+      if(!safeTarget)return new Response(JSON.stringify({code:'INVALID_BARE_HEADER',id:'request.headers.x-bare-url',message:'Public HTTPS URL required'}),{status:400,headers:{'content-type':'application/json',...bareCors}});
+      let rawHdrs=req.headers.get('x-bare-headers')||'';
+      if(!rawHdrs){
+        const parts=[];
+        for(let i=0;i<20;i++){
+          const p=req.headers.get('x-bare-headers-'+i);
+          if(p===null)break;
+          parts.push(p);
+        }
+        rawHdrs=parts.join('');
+      }
+      const outHeaders=new Headers();
+      if(rawHdrs){
+        try{
+          const parsed=JSON.parse(rawHdrs);
+          for(const [k,v] of Object.entries(parsed)){
+            const lk=k.toLowerCase();
+            if(lk==='host'||lk==='connection'||lk==='content-length')continue;
+            if(Array.isArray(v))v.forEach(val=>outHeaders.append(k,String(val)));
+            else outHeaders.set(k,String(v));
+          }
+        }catch{}
+      }
+      if(!outHeaders.has('user-agent'))outHeaders.set('user-agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+      try{
+        const hasBody=!['GET','HEAD'].includes(req.method);
+        const up=await fetch(safeTarget,{
+          method:req.method,
+          headers:outHeaders,
+          body:hasBody?req.body:undefined,
+          redirect:'manual'
+        });
+        const respHdrObj={};
+        for(const [k,v] of up.headers.entries()){
+          const lk=k.toLowerCase();
+          if(lk==='set-cookie')continue;
+          respHdrObj[k]=v;
+        }
+        if(typeof up.headers.getSetCookie==='function'){
+          const cookies=up.headers.getSetCookie();
+          if(cookies&&cookies.length)respHdrObj['set-cookie']=cookies;
+        }else if(up.headers.has('set-cookie')){
+          respHdrObj['set-cookie']=[up.headers.get('set-cookie')];
+        }
+        const resHeaders=new Headers(bareCors);
+        resHeaders.set('x-bare-status',String(up.status));
+        resHeaders.set('x-bare-status-text',up.statusText||'OK');
+        resHeaders.set('x-bare-headers',JSON.stringify(respHdrObj));
+        for(const pass of ['content-type','content-length','cache-control','etag']){
+          if(up.headers.has(pass))resHeaders.set(pass,up.headers.get(pass));
+        }
+        const nullBody=[101,204,205,304].includes(up.status);
+        return new Response(nullBody?null:up.body,{status:nullBody?204:200,headers:resHeaders});
+      }catch(e){
+        return new Response(JSON.stringify({code:'UNKNOWN',id:'error',message:String(e?.message||e)}),{status:502,headers:{'content-type':'application/json',...bareCors}});
+      }
+    }
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v12-scramjet',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -772,6 +943,138 @@ export default{
 
 
     // ---- Nanobrowser-style Live Extension Browser Agent Action Loop (CORS-enabled) ----
+    if(url.pathname==='/api/browser/session'&&req.method==='POST'){
+      const {url:rawUrl=''}=await req.json().catch(()=>({}));
+      const targetUrl=String(rawUrl||'https://www.google.com').trim();
+      const safeUrl=safePublicHttps(targetUrl);
+      if(!safeUrl)return json({ok:false,error:'public https url required'},400);
+      if(!env.BROWSER)return json({ok:false,reason:'browser_unavailable',error:'Cloud Chrome binding is not active.'},503);
+      try{
+        const session=await env.BROWSER.acquire({keepAlive:300000,targets:true});
+        const sessionId=session.sessionId;
+        let pageTarget=Array.isArray(session.targets)?session.targets.find(t=>t.type==='page'):null;
+        if(!pageTarget&&env.BROWSER.devtools?.newTarget){
+          pageTarget=await env.BROWSER.devtools.newTarget(sessionId,safeUrl);
+        }
+        const targetId=pageTarget?.id;
+        const conn=await env.BROWSER.connectSession(sessionId,targetId?{targetId}:undefined);
+        const socket=await openCdpSocket(conn.webSocket);
+        try{
+          await sendCdpCommand(socket,'Page.enable').catch(()=>{});
+          await sendCdpCommand(socket,'Emulation.setDeviceMetricsOverride',{width:900,height:640,deviceScaleFactor:1,mobile:false}).catch(()=>{});
+          await sendCdpCommand(socket,'Page.navigate',{url:safeUrl});
+          await sleepMs(1100);
+          const state=await cdpCaptureState(socket);
+          let liveViewUrl='';
+          if(env.BROWSER.getLiveView){
+            const lv=await env.BROWSER.getLiveView(sessionId,{...(targetId?{targetId}:{}),mode:'tab',expiresInMs:300000}).catch(()=>null);
+            liveViewUrl=lv?.devtoolsFrontendUrl||'';
+          }
+          return json({
+            ok:true,engine:'cloudflare-chrome',sessionId,targetId:targetId||'',
+            url:state.url||safeUrl,title:state.title||safeUrl,
+            frame:state.frame,liveViewUrl,viewport:{width:900,height:640}
+          });
+        }finally{
+          try{socket.close()}catch{}
+        }
+      }catch(e){
+        const msg=String(e?.message||e);
+        const quota=/429|limit|quota/i.test(msg);
+        return json({ok:false,reason:quota?'quota_exceeded':'session_failed',error:msg},quota?429:502);
+      }
+    }
+    if(url.pathname==='/api/browser/cdp'&&req.method==='POST'){
+      const {sessionId='',targetId='',action='refresh',x=0,y=0,text='',deltaY=360,url:navUrl='',goal='',lang='ar'}=await req.json().catch(()=>({}));
+      if(!sessionId)return json({ok:false,error:'sessionId required'},400);
+      if(!env.BROWSER)return json({ok:false,reason:'browser_unavailable',error:'Cloud Chrome binding is not active.'},503);
+      try{
+        const conn=await env.BROWSER.connectSession(sessionId,targetId?{targetId}:undefined);
+        const socket=await openCdpSocket(conn.webSocket);
+        let aiAction=null;
+        try{
+          if(action==='click'){
+            const cx=Math.max(0,Math.min(900,Math.round(Number(x)||0)));
+            const cy=Math.max(0,Math.min(640,Math.round(Number(y)||0)));
+            await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseMoved',x:cx,y:cy});
+            await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mousePressed',x:cx,y:cy,button:'left',clickCount:1});
+            await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseReleased',x:cx,y:cy,button:'left',clickCount:1});
+            await sleepMs(750);
+          }else if(action==='type'){
+            const val=String(text||'').slice(0,300);
+            if(val){
+              await sendCdpCommand(socket,'Input.insertText',{text:val});
+              await sendCdpCommand(socket,'Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+              await sendCdpCommand(socket,'Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+              await sleepMs(950);
+            }
+          }else if(action==='scroll'){
+            await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseWheel',x:450,y:320,deltaX:0,deltaY:Number(deltaY)||360});
+            await sleepMs(400);
+          }else if(action==='back'){
+            await sendCdpCommand(socket,'Runtime.evaluate',{expression:'history.back()'});
+            await sleepMs(700);
+          }else if(action==='navigate'){
+            const chk=validateSafeUrl(String(navUrl||''));
+            if(!chk.ok)return json({ok:false,error:chk.reason},400);
+            await sendCdpCommand(socket,'Page.navigate',{url:safeUrl});
+            await sleepMs(1000);
+          }else if(action==='ai_step'){
+            const elems=await cdpExtractElements(socket);
+            const cur=await sendCdpCommand(socket,'Runtime.evaluate',{expression:'JSON.stringify({url:location.href,title:document.title})',returnByValue:true}).catch(()=>({result:{value:'{}'}}));
+            let curMeta={};try{curMeta=JSON.parse(cur?.result?.value||'{}')}catch{}
+            const replyLang=detectMessageLang(String(goal||''),String(lang||'ar').slice(0,5));
+            const stats=await loadModelStats(env);
+            const sys=`You control a live Cloud Chrome browser tab inside Emperor OS.
+Return ONLY valid JSON: {"action":"click"|"type"|"scroll"|"navigate"|"ask_user"|"done","elementId":number|null,"value":string|null,"reason":"short explanation in ${replyLang}"}
+ALWAYS return "ask_user" for password fields, 2FA, or payments.`;
+            const uMsg=`Goal: ${String(goal||'Explore this page').slice(0,400)}
+URL: ${curMeta.url||''}
+Title: ${curMeta.title||''}
+Elements: ${JSON.stringify(elems.map(e=>({id:e.id,tag:e.tag,type:e.type,text:e.text})))}`;
+            const r=await callModel(env,[{role:'system',content:sys},{role:'user',content:uMsg}],220,'main',stats);
+            const m=String(r.text||'').match(/\{[\s\S]*\}/);
+            if(m){try{aiAction=JSON.parse(m[0])}catch{}}
+            if(!aiAction||!aiAction.action)aiAction={action:'ask_user',elementId:null,value:null,reason:String(r.text||'').slice(0,180)};
+            const target=elems.find(e=>e.id===Number(aiAction.elementId));
+            if(target&&target.type==='password'){
+              aiAction={action:'ask_user',elementId:target.id,value:null,reason:replyLang==='ar'?'خانة كلمة مرور — يرجى إدخالها بنفسك بأمان.':'Password field detected — please enter it yourself safely.'};
+            }else if(aiAction.action==='click'&&target){
+              await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseMoved',x:target.x,y:target.y});
+              await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mousePressed',x:target.x,y:target.y,button:'left',clickCount:1});
+              await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseReleased',x:target.x,y:target.y,button:'left',clickCount:1});
+              await sleepMs(850);
+            }else if(aiAction.action==='type'&&target&&aiAction.value){
+              await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mousePressed',x:target.x,y:target.y,button:'left',clickCount:1});
+              await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseReleased',x:target.x,y:target.y,button:'left',clickCount:1});
+              await sendCdpCommand(socket,'Input.insertText',{text:String(aiAction.value)});
+              await sendCdpCommand(socket,'Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+              await sendCdpCommand(socket,'Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+              await sleepMs(950);
+            }else if(aiAction.action==='scroll'){
+              await sendCdpCommand(socket,'Input.dispatchMouseEvent',{type:'mouseWheel',x:450,y:320,deltaX:0,deltaY:aiAction.value==='up'?-420:420});
+              await sleepMs(400);
+            }else if(aiAction.action==='navigate'&&aiAction.value){
+              const chk=validateSafeUrl(String(aiAction.value));
+              if(chk.ok){await sendCdpCommand(socket,'Page.navigate',{url:safeUrl});await sleepMs(1000)}
+            }
+          }
+          const state=await cdpCaptureState(socket);
+          return json({ok:true,...state,aiAction});
+        }finally{
+          try{socket.close()}catch{}
+        }
+      }catch(e){
+        return json({ok:false,error:String(e?.message||e)},502);
+      }
+    }
+    if(url.pathname==='/api/browser/close'&&req.method==='POST'){
+      const {sessionId=''}=await req.json().catch(()=>({}));
+      if(sessionId&&env.BROWSER?.closeSession){
+        await env.BROWSER.closeSession(sessionId).catch(()=>{});
+      }
+      return json({ok:true});
+    }
     if(url.pathname==='/api/browser/act'){
       const cors={'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type'};
       if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});

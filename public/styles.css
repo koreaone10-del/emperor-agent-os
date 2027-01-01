@@ -383,3 +383,18 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(5px)}
 .ref-sub{font-size:13px;color:var(--muted)}
 .muse-stage iframe.live-proxy{width:100%;height:360px;border:none;background:#fff;display:block}
 .muse-stage.expanded iframe.live-proxy{height:540px}
+
+/* v11 — In-UI Cloud Chrome Browser interactive canvas */
+.cloud-screen-wrap{position:relative;width:100%;background:#050507;overflow:hidden;cursor:crosshair;user-select:none}
+.cloud-screen{width:100%;height:auto;display:block;min-height:220px;object-fit:contain;background:#070709}
+.cloud-tap{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;
+  border:2px solid var(--gold);background:rgba(212,175,55,.28);pointer-events:none;
+  animation:cloud-ripple .55s ease-out forwards}
+@keyframes cloud-ripple{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.9);opacity:0}}
+.cloud-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  background:rgba(5,5,7,.72);color:var(--champagne);font-size:13px;backdrop-filter:blur(4px);pointer-events:none}
+.cloud-type-bar{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line-soft);background:rgba(0,0,0,.38)}
+.cloud-type-bar.hidden{display:none}
+.cloud-type-input{flex:1;min-width:0;padding:8px 12px;border-radius:12px;border:1px solid rgba(212,175,55,.32);
+  background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:13.5px;outline:none}
+.cloud-log{padding:8px 14px;font-size:12.5px;color:var(--champagne);border-top:1px solid var(--line-soft);background:rgba(212,175,55,.06)}

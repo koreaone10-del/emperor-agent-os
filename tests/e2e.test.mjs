@@ -164,11 +164,11 @@ test('e2e v10: /api/sessions saves, lists, and deletes user chat sessions', asyn
   assert.equal((await afterRes.json()).items.length, 0);
 });
 
-test('e2e v10: /api/health returns v10-agent with freeOnly and version 5', async () => {
+test('e2e v12: /api/health returns v12-scramjet with freeOnly and version 5', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const d = await (await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/health'), env, { waitUntil() {} })).json();
   assert.equal(d.ok, true);
-  assert.equal(d.release, 'v10-agent');
+  assert.equal(d.release, 'v12-scramjet');
   assert.equal(d.version, 5);
   assert.equal(d.freeOnly, true);
 });
@@ -226,4 +226,121 @@ test('e2e v10: /api/browser/act hard safety gate forces ask_user on password inp
   assert.equal(d.action, 'ask_user');
   assert.equal(d.elementId, 5);
   assert.equal(d.value, null);
+});
+
+function createMockBrowser() {
+  const calls = [];
+  const makeSocket = () => {
+    const listeners = { message: [], close: [] };
+    return {
+      accept() {},
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      removeEventListener(ev, fn) { listeners[ev] = (listeners[ev] || []).filter(f => f !== fn); },
+      close() {},
+      send(raw) {
+        const msg = JSON.parse(raw);
+        calls.push({ method: msg.method, params: msg.params });
+        let result = {};
+        if (msg.method === 'Page.captureScreenshot') result = { data: 'FAKEJPEGDATA' };
+        else if (msg.method === 'Runtime.evaluate') {
+          if (String(msg.params?.expression || '').includes('querySelectorAll')) {
+            result = { result: { value: JSON.stringify([{ id: 1, tag: 'input', type: 'text', text: 'Search', x: 300, y: 100 }]) } };
+          } else {
+            result = { result: { value: JSON.stringify({ url: 'https://www.youtube.com/', title: 'YouTube' }) } };
+          }
+        }
+        queueMicrotask(() => {
+          for (const fn of [...listeners.message]) fn({ data: JSON.stringify({ id: msg.id, result }) });
+        });
+      },
+    };
+  };
+  return {
+    calls,
+    closed: [],
+    async acquire() {
+      return { sessionId: 'sess_123', targets: [{ id: 'tgt_1', type: 'page', url: 'about:blank' }] };
+    },
+    async connectSession() {
+      return { webSocket: { async fetch() { return { webSocket: makeSocket() }; } } };
+    },
+    async getLiveView() {
+      return { devtoolsFrontendUrl: 'https://live.browser.run/ui/view?mode=tab&wss=mock' };
+    },
+    async closeSession(id) {
+      this.closed.push(id);
+      return 'closed';
+    },
+  };
+}
+
+test('e2e v11: /api/browser/session, /api/browser/cdp (click+ai_step), and /api/browser/close work end-to-end', async () => {
+  const mockBrowser = createMockBrowser();
+  const env = {
+    DB: createMockD1(),
+    AI: createMockAI(async () => ({
+      response: JSON.stringify({ action: 'type', elementId: 1, value: 'Emperor OS', reason: 'الكتابة في مربع البحث' }),
+    })),
+    BROWSER: mockBrowser,
+  };
+
+  // 1. Start Cloud Chrome session
+  const rStart = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/browser/session', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'https://www.youtube.com' }),
+  }), env, { waitUntil() {} });
+  const dStart = await rStart.json();
+  assert.equal(rStart.status, 200);
+  assert.equal(dStart.ok, true);
+  assert.equal(dStart.engine, 'cloudflare-chrome');
+  assert.equal(dStart.sessionId, 'sess_123');
+  assert.ok(dStart.frame.startsWith('data:image/jpeg;base64,'));
+  assert.ok(dStart.liveViewUrl.includes('live.browser.run'));
+
+  // 2. Interactive click inside UI
+  const rClick = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/browser/cdp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'sess_123', targetId: 'tgt_1', action: 'click', x: 250, y: 120 }),
+  }), env, { waitUntil() {} });
+  const dClick = await rClick.json();
+  assert.equal(rClick.status, 200);
+  assert.equal(dClick.ok, true);
+  assert.ok(mockBrowser.calls.some(c => c.method === 'Input.dispatchMouseEvent' && c.params.x === 250 && c.params.y === 120));
+
+  // 3. Autonomous AI Step inside Cloud Chrome
+  const rAi = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/browser/cdp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'sess_123', targetId: 'tgt_1', action: 'ai_step', goal: 'ابحث عن Emperor OS', lang: 'ar' }),
+  }), env, { waitUntil() {} });
+  const dAi = await rAi.json();
+  assert.equal(rAi.status, 200);
+  assert.equal(dAi.ok, true);
+  assert.equal(dAi.aiAction.action, 'type');
+  assert.ok(mockBrowser.calls.some(c => c.method === 'Input.insertText' && c.params.text === 'Emperor OS'));
+
+  // 4. Close session
+  const rClose = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/browser/close', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'sess_123' }),
+  }), env, { waitUntil() {} });
+  assert.equal((await rClose.json()).ok, true);
+  assert.deepEqual(mockBrowser.closed, ['sess_123']);
+});
+
+test('e2e v12: Built-in Bare Server v3 advertises v3 and blocks private SSRF URLs', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const rMeta = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/bare/'), env, { waitUntil() {} });
+  assert.equal(rMeta.status, 200);
+  const meta = await rMeta.json();
+  assert.deepEqual(meta.versions, ['v3']);
+
+  const rSsrf = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/bare/v3/', {
+    method: 'GET',
+    headers: { 'x-bare-url': 'http://127.0.0.1:8080/secret' },
+  }), env, { waitUntil() {} });
+  assert.equal(rSsrf.status, 400);
 });

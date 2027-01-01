@@ -596,7 +596,175 @@ function detectInlineListRequest(text){
   return null;
 }
 
-// --- Live Same-Origin Mini-Browser right inside #thread ---
+// --- v12 In-UI Scramjet 2.x (WASM Virtual Browser) + Cloud Chrome Fallback ---
+let _scramControllerPromise=null;
+function loadClassicScript(src){
+  return new Promise((resolve,reject)=>{
+    if(document.querySelector(`script[src="${src}"]`))return resolve();
+    const s=document.createElement('script');
+    s.src=src;s.async=false;
+    s.onload=resolve;
+    s.onerror=()=>reject(new Error('Failed to load '+src));
+    document.head.append(s);
+  });
+}
+async function getScramjetController(){
+  if(_scramControllerPromise)return _scramControllerPromise;
+  _scramControllerPromise=(async()=>{
+    if(!('serviceWorker' in navigator))throw new Error('ServiceWorker unsupported');
+    const reg=await navigator.serviceWorker.register('/sw.js',{scope:'/'});
+    await navigator.serviceWorker.ready;
+    if(!navigator.serviceWorker.controller){
+      await new Promise((res)=>{
+        const t=setTimeout(res,2500);
+        navigator.serviceWorker.addEventListener('controllerchange',()=>{clearTimeout(t);res()},{once:true});
+      });
+    }
+    await loadClassicScript('/scram/scramjet.js');
+    await loadClassicScript('/scram/controller.api.js');
+    const bareMod=await import('/scram/bare-transport.mjs');
+    const BareClient=bareMod.default||bareMod.BareClient;
+    const api=window.$scramjetController;
+    if(!api||!api.Controller||!BareClient)throw new Error('Scramjet runtime unavailable');
+    const controller=new api.Controller({
+      serviceworker:reg,
+      transport:new BareClient(new URL('/bare/',location.origin)),
+      config:{
+        scramjetPath:'/scram/scramjet.js',
+        wasmPath:'/scram/scramjet.wasm',
+        injectPath:'/scram/controller.inject.js'
+      }
+    });
+    if(typeof controller.wait==='function')await controller.wait();
+    return controller;
+  })().catch(err=>{_scramControllerPromise=null;throw err});
+  return _scramControllerPromise;
+}
+
+function scanFrameDom(win){
+  const doc=win.document;
+  const out=[];const map=new Map();
+  const sel='a,button,input,textarea,select,[role="button"],[role="link"],[role="searchbox"]';
+  let idx=0;
+  for(const el of doc.querySelectorAll(sel)){
+    const r=el.getBoundingClientRect();
+    if(r.width<6||r.height<6||r.bottom<0||r.top>win.innerHeight)continue;
+    idx++;
+    map.set(idx,el);
+    out.push({
+      id:idx,
+      tag:el.tagName.toLowerCase(),
+      type:(el.getAttribute('type')||'').toLowerCase(),
+      text:(el.innerText||el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.value||'').trim().slice(0,80)
+    });
+    if(out.length>=50)break;
+  }
+  return {elements:out,map,url:win.location.href,title:doc.title||''};
+}
+
+async function runCloudChromeInCard(card,targetUrl,goal){
+  const domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
+  let sessionId='';let targetId='';let liveViewUrl='';
+  let viewport={width:900,height:640};let busy=false;
+
+  card.innerHTML=`
+    <div class="muse-bar">
+      <div class="muse-url-wrap"><span class="muse-dot"></span><span class="muse-url" data-role="url">${esc(domain)}</span></div>
+      <span class="muse-state" data-role="state">${lang==='ar'?'جارٍ تشغيل كروم السحابي...':'Starting Cloud Chrome...'}</span>
+    </div>
+    <div class="cloud-screen-wrap" data-role="wrap">
+      <img class="cloud-screen" data-role="screen" alt="${esc(domain)}">
+      <div class="cloud-loading" data-role="loader">${lang==='ar'?'جارٍ فتح كروم السحابي...':'Launching Cloud Chrome...'}</div>
+    </div>
+    <div class="cloud-log hidden" data-role="log"></div>
+    <div class="cloud-type-bar hidden" data-role="typeBar">
+      <input type="text" class="cloud-type-input" data-role="typeInput" placeholder="${lang==='ar'?'اكتب النص واضغط إرسال...':'Type text and press Send...'}">
+      <button type="button" class="muse-btn primary" data-act="sendType">${lang==='ar'?'إرسال':'Send'}</button>
+    </div>
+    <div class="muse-controls"><div class="muse-ctrl-group">
+      <button type="button" class="muse-btn primary" data-act="aiStep">${lang==='ar'?'وكيل AI':'AI Step'}</button>
+      <button type="button" class="muse-btn" data-act="toggleType">${lang==='ar'?'كتابة':'Type'}</button>
+      <button type="button" class="muse-btn" data-act="scrollDown">${lang==='ar'?'تمرير لأسفل':'Scroll Down'}</button>
+      <button type="button" class="muse-btn" data-act="scrollUp">${lang==='ar'?'تمرير لأعلى':'Scroll Up'}</button>
+      <button type="button" class="muse-btn" data-act="back">${lang==='ar'?'رجوع':'Back'}</button>
+      <button type="button" class="muse-btn" data-act="refresh">${lang==='ar'?'تحديث':'Refresh'}</button>
+      <a class="muse-btn hidden" data-role="liveLink" target="_blank" rel="noopener">${lang==='ar'?'بث حي':'Live View'}</a>
+      <button type="button" class="muse-btn" data-act="close">${lang==='ar'?'إغلاق':'Close'}</button>
+    </div></div>`;
+
+  const dot=card.querySelector('.muse-dot');
+  const urlEl=card.querySelector('[data-role="url"]');
+  const stateEl=card.querySelector('[data-role="state"]');
+  const wrap=card.querySelector('[data-role="wrap"]');
+  const screen=card.querySelector('[data-role="screen"]');
+  const loader=card.querySelector('[data-role="loader"]');
+  const logEl=card.querySelector('[data-role="log"]');
+  const typeBar=card.querySelector('[data-role="typeBar"]');
+  const typeInput=card.querySelector('[data-role="typeInput"]');
+  const liveLink=card.querySelector('[data-role="liveLink"]');
+
+  const setLog=(msg)=>{if(!msg){logEl.classList.add('hidden');return}logEl.textContent=msg;logEl.classList.remove('hidden')};
+  const setLoading=(on,label)=>{busy=on;loader.style.display=on?'flex':'none';if(label)loader.textContent=label};
+  const applyState=(d)=>{
+    if(d.frame)screen.src=d.frame;
+    if(d.url)urlEl.textContent=d.url.replace(/^https?:\/\//,'').slice(0,48);
+    stateEl.textContent=lang==='ar'?'كروم سحابي — انقر على الشاشة':'Cloud Chrome — Tap to Interact';
+    dot.classList.add('live');
+  };
+
+  try{
+    const r=await fetch('/api/browser/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:targetUrl})});
+    const d=await r.json();
+    if(!r.ok||!d.ok){
+      setLoading(false);
+      stateEl.textContent=lang==='ar'?'كروم السحابي غير متاح حالياً':'Cloud Chrome unavailable';
+      setLog(d.error||'Error');
+      liveLink.href=targetUrl;liveLink.textContent=lang==='ar'?'فتح مباشر':'Open Direct';liveLink.classList.remove('hidden');
+      return;
+    }
+    sessionId=d.sessionId;targetId=d.targetId||'';liveViewUrl=d.liveViewUrl||'';
+    if(d.viewport)viewport=d.viewport;
+    applyState(d);
+    if(liveViewUrl){liveLink.href=liveViewUrl;liveLink.classList.remove('hidden')}
+    setLoading(false);
+  }catch(e){setLoading(false);setLog(String(e?.message||e));return}
+
+  const sendCdp=async(payload,label)=>{
+    if(!sessionId||busy)return;
+    setLoading(true,label||(lang==='ar'?'جارٍ التنفيذ...':'Executing...'));
+    try{
+      const r=await fetch('/api/browser/cdp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId,targetId,...payload})});
+      const d=await r.json();
+      if(d.ok){applyState(d);if(d.aiAction&&d.aiAction.reason)setLog(`${d.aiAction.action}: ${d.aiAction.reason}`)}
+      else setLog(d.error||'Action failed');
+    }catch(e){setLog(String(e?.message||e))}finally{setLoading(false)}
+  };
+  screen.onclick=(ev)=>{
+    if(!sessionId||busy)return;
+    const rect=screen.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const rx=(ev.clientX-rect.left)/rect.width;const ry=(ev.clientY-rect.top)/rect.height;
+    const tap=document.createElement('span');tap.className='cloud-tap';tap.style.left=(rx*100)+'%';tap.style.top=(ry*100)+'%';
+    wrap.append(tap);setTimeout(()=>tap.remove(),600);
+    sendCdp({action:'click',x:Math.round(rx*viewport.width),y:Math.round(ry*viewport.height)},lang==='ar'?'جارٍ النقر...':'Clicking...');
+  };
+  card.querySelector('[data-act="toggleType"]').onclick=()=>{typeBar.classList.toggle('hidden');if(!typeBar.classList.contains('hidden'))typeInput.focus()};
+  const doType=()=>{const val=typeInput.value.trim();if(!val)return;typeInput.value='';sendCdp({action:'type',text:val},lang==='ar'?'جارٍ الكتابة...':'Typing...')};
+  card.querySelector('[data-act="sendType"]').onclick=doType;
+  typeInput.onkeydown=(e)=>{if(e.key==='Enter'){e.preventDefault();doType()}};
+  card.querySelector('[data-act="scrollDown"]').onclick=()=>sendCdp({action:'scroll',deltaY:420});
+  card.querySelector('[data-act="scrollUp"]').onclick=()=>sendCdp({action:'scroll',deltaY:-420});
+  card.querySelector('[data-act="back"]').onclick=()=>sendCdp({action:'back'});
+  card.querySelector('[data-act="refresh"]').onclick=()=>sendCdp({action:'refresh'});
+  card.querySelector('[data-act="aiStep"]').onclick=()=>sendCdp({action:'ai_step',goal:goal||targetUrl,lang},lang==='ar'?'الوكيل ينفذ خطوة...':'AI Agent acting...');
+  card.querySelector('[data-act="close"]').onclick=async()=>{
+    if(sessionId){
+      await fetch('/api/browser/close',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId})}).catch(()=>{});
+      sessionId='';dot.classList.remove('live');stateEl.textContent=lang==='ar'?'تم إغلاق الجلسة':'Session closed';
+    }
+  };
+}
+
 async function runInlineBrowserTask(targetUrl,goal){
   document.body.classList.add('has-thread');
   const card=document.createElement('div');
@@ -605,46 +773,123 @@ async function runInlineBrowserTask(targetUrl,goal){
   const domain=targetUrl.replace(/^https?:\/\//,'').split('/')[0];
   let expanded=false;
 
-  const isYt=/youtube\.com|youtu\.be/i.test(targetUrl);
-  const ytMatch=targetUrl.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-  const iframeSrc=linuxUrl
-    ? linuxUrl
-    : (isYt&&ytMatch
-        ? `https://www.youtube.com/embed/${ytMatch[1]}`
-        : `/api/browser/view?url=${encodeURIComponent(targetUrl)}`);
+  if(linuxUrl){
+    card.innerHTML=`
+      <div class="muse-bar">
+        <div class="muse-url-wrap"><span class="muse-dot live"></span><span class="muse-url">${esc(domain)}</span></div>
+        <span class="muse-state">${lang==='ar'?'متصفح لينيكس مباشر':'Live Linux Browser'}</span>
+      </div>
+      <div class="muse-stage expanded"><iframe class="live-proxy" src="${esc(linuxUrl)}" allow="clipboard-read; clipboard-write; fullscreen; autoplay"></iframe></div>
+      <div class="muse-controls"><div class="muse-ctrl-group">
+        <a class="muse-btn primary" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'فتح في تبويب كامل':'Open Full Tab'}</a>
+      </div></div>`;
+    $('#thread').append(card);scrollThread();
+    history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
+    persistCurrentSession();
+    return;
+  }
 
   card.innerHTML=`
     <div class="muse-bar">
       <div class="muse-url-wrap">
-        <span class="muse-dot live"></span>
-        <span class="muse-url">${esc(domain)}</span>
+        <span class="muse-dot"></span>
+        <span class="muse-url" data-role="url">${esc(domain)}</span>
       </div>
-      <span class="muse-state">${linuxUrl?(lang==='ar'?'متصفح لينيكس مباشر':'Live Linux Browser'):(lang==='ar'?'متصفح مدمج مباشر':'Live Embedded View')}</span>
+      <span class="muse-state" data-role="state">${lang==='ar'?'جارٍ تشغيل محرك Scramjet WASM...':'Booting Scramjet WASM...'}</span>
     </div>
-    <div class="muse-stage">
-      <iframe class="live-proxy" src="${esc(iframeSrc)}" allow="clipboard-read; clipboard-write; fullscreen; autoplay"></iframe>
+    <div class="muse-stage expanded" data-role="stage">
+      <div class="cloud-loading" data-role="loader">${lang==='ar'?'جارٍ تهيئة المتصفح الافتراضي داخل الواجهة...':'Initializing Virtual Browser inside UI...'}</div>
     </div>
+    <div class="cloud-log hidden" data-role="log"></div>
     <div class="muse-controls">
       <div class="muse-ctrl-group">
-        <button type="button" class="muse-btn primary" data-act="expand">${lang==='ar'?'توسيع النافذة':'Expand'}</button>
+        <button type="button" class="muse-btn primary" data-act="aiStep">${lang==='ar'?'وكيل AI':'AI Step'}</button>
+        <button type="button" class="muse-btn" data-act="expand">${lang==='ar'?'توسيع':'Expand'}</button>
         <button type="button" class="muse-btn" data-act="reload">${lang==='ar'?'تحديث':'Reload'}</button>
-        <a class="muse-btn" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'فتح في تبويب كامل':'Open Full Tab'}</a>
+        <button type="button" class="muse-btn" data-act="cloud">${lang==='ar'?'كروم سحابي':'Cloud Chrome'}</button>
+        <a class="muse-btn" href="${esc(targetUrl)}" target="_blank" rel="noopener">${lang==='ar'?'تبويب جديد':'New Tab'}</a>
       </div>
     </div>`;
 
   $('#thread').append(card);
   scrollThread();
 
-  const stage=card.querySelector('.muse-stage');
-  const frame=card.querySelector('iframe');
+  const dot=card.querySelector('.muse-dot');
+  const stateEl=card.querySelector('[data-role="state"]');
+  const stage=card.querySelector('[data-role="stage"]');
+  const loader=card.querySelector('[data-role="loader"]');
+  const logEl=card.querySelector('[data-role="log"]');
+  const setLog=(msg)=>{if(!msg){logEl.classList.add('hidden');return}logEl.textContent=msg;logEl.classList.remove('hidden')};
+
+  let scramFrame=null;
+  let iframeEl=null;
+
+  try{
+    const controller=await getScramjetController();
+    scramFrame=controller.createFrame();
+    iframeEl=scramFrame.frame;
+    iframeEl.className='live-proxy';
+    iframeEl.setAttribute('allow','clipboard-read; clipboard-write; fullscreen; autoplay');
+    stage.append(iframeEl);
+    scramFrame.go(targetUrl);
+    loader.style.display='none';
+    dot.classList.add('live');
+    stateEl.textContent=lang==='ar'?'متصفح Scramjet WASM مباشر':'Scramjet WASM Live';
+  }catch(e){
+    setLog((lang==='ar'?'تحويل تلقائي إلى كروم السحابي: ':'Auto-switching to Cloud Chrome: ')+String(e?.message||e));
+    await runCloudChromeInCard(card,targetUrl,goal);
+    history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
+    persistCurrentSession();
+    return;
+  }
+
   const expBtn=card.querySelector('[data-act="expand"]');
   expBtn.onclick=()=>{
     expanded=!expanded;
-    stage.classList.toggle('expanded',expanded);
-    expBtn.textContent=expanded?(lang==='ar'?'تصغير':'Collapse'):(lang==='ar'?'توسيع النافذة':'Expand');
+    iframeEl.style.height=expanded?'68vh':'440px';
+    expBtn.textContent=expanded?(lang==='ar'?'تصغير':'Collapse'):(lang==='ar'?'توسيع':'Expand');
     scrollThread();
   };
-  card.querySelector('[data-act="reload"]').onclick=()=>{frame.src=frame.src};
+  card.querySelector('[data-act="reload"]').onclick=()=>{try{scramFrame.go(targetUrl)}catch{iframeEl.src=iframeEl.src}};
+  card.querySelector('[data-act="cloud"]').onclick=()=>runCloudChromeInCard(card,targetUrl,goal);
+
+  card.querySelector('[data-act="aiStep"]').onclick=async()=>{
+    try{
+      const win=iframeEl.contentWindow;
+      if(!win||!win.document)throw new Error('Frame not ready');
+      setLog(lang==='ar'?'الوكيل يقرأ الصفحة وينفذ خطوة...':'AI Agent reading page and acting...');
+      const snap=scanFrameDom(win);
+      const r=await fetch('/api/browser/act',{
+        method:'POST',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({goal:goal||targetUrl,url:snap.url,title:snap.title,elements:snap.elements,steps:[],lang})
+      });
+      const d=await r.json();
+      if(!d.ok){setLog(d.error||'Agent error');return}
+      setLog(`${d.action}: ${d.reason||''}`);
+      const el=d.elementId?snap.map.get(Number(d.elementId)):null;
+      if(el){
+        const prev=el.style.outline;
+        el.style.outline='3px solid #d4af37';
+        setTimeout(()=>{try{el.style.outline=prev}catch{}},1500);
+      }
+      if(d.action==='click'&&el)el.click();
+      else if(d.action==='type'&&el&&d.value){
+        el.focus();
+        el.value=String(d.value);
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+        el.dispatchEvent(new Event('change',{bubbles:true}));
+        el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      }else if(d.action==='scroll'){
+        win.scrollBy({top:d.value==='up'?-420:420,behavior:'smooth'});
+      }else if(d.action==='navigate'&&d.value){
+        scramFrame.go(String(d.value));
+      }
+    }catch(e){
+      setLog((lang==='ar'?'لم تكتمل قراءة الصفحة بعد — جرّب بعد ثانية أو اضغط كروم سحابي. ':'Page not ready yet — retry or use Cloud Chrome. '));
+    }
+  };
+
   history.push({role:'assistant',content:`[${domain}] ${targetUrl}`});
   persistCurrentSession();
 }
