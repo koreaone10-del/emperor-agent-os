@@ -164,11 +164,11 @@ test('e2e v10: /api/sessions saves, lists, and deletes user chat sessions', asyn
   assert.equal((await afterRes.json()).items.length, 0);
 });
 
-test('e2e v13: /api/health returns v13-agent-os with freeOnly and version 5', async () => {
+test('e2e v14: /api/health returns v14-react-agent with freeOnly and version 5', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const d = await (await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/health'), env, { waitUntil() {} })).json();
   assert.equal(d.ok, true);
-  assert.equal(d.release, 'v13-agent-os');
+  assert.equal(d.release, 'v14-react-agent');
   assert.equal(d.version, 5);
   assert.equal(d.freeOnly, true);
 });
@@ -367,4 +367,24 @@ test('e2e v13: /api/pachat/connect accepts pairing code prompt (SYBA-8X35) and /
   assert.equal(rConn.status, 200);
   assert.equal(dConn.ok, true);
   assert.equal(dConn.connected, 'telegram');
+});
+
+test('e2e v14: ReAct Agent automatically triggers open_browser on YouTube channel creation task instead of refusing', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: 'أريد فتح قناة على يوتيوب و نشر فيديوهات شورت جميلة .ابدأ الآن.',
+      mode: 'swarm',
+      lang: 'fr',
+      history: [],
+    }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.mode, 'react-agent');
+  assert.equal(d.clientAction.type, 'open_browser');
+  assert.equal(d.clientAction.url, 'https://www.youtube.com');
+  assert.ok(!/لا أستطيع/.test(d.answer));
 });

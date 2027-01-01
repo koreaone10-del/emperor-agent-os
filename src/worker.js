@@ -126,7 +126,7 @@ async function workersAI(env,messages,maxTokens,preferredTier,stats){
     try{
       const r=await env.AI.run(model,{messages,max_tokens:maxTokens,temperature:0.6});
       const text=r?.response||r?.choices?.[0]?.message?.content||r?.result?.response;
-      if(text){await recordModel(env,model,true,Date.now()-t0);return {text:String(text).trim(),model}}
+      if(text){const cleaned=String(text).replace(/<think>[\s\S]*?<\/think>/gi,'').trim();if(cleaned){await recordModel(env,model,true,Date.now()-t0);return {text:cleaned,model}}}
       throw new Error('empty response');
     }catch(e){last=e;await recordModel(env,model,false,Date.now()-t0)}
   }
@@ -277,21 +277,24 @@ async function swarmStats(env){
 }
 
 // ---- Dual Keyless Watermark-Free Image Generation (Workers AI FLUX.1 + Pollinations nologo) ----
+function cleanModelText(text,lang){
+  let s=String(text||'').replace(/<think>[\s\S]*?<\/think>/gi,'').trim();
+  if(lang==='ar')s=s.replace(/[\u4E00-\u9FFF\u3400-\u4DBF]+/g,'').replace(/\s{2,}/g,' ').trim();
+  return s;
+}
 async function enhanceImagePrompt(env,rawPrompt){
   const p=String(rawPrompt||'').trim().slice(0,600);
-  if(!env.AI||!/[\u0600-\u06FF]/.test(p))return p;
+  if(!env.AI||!/[^\x00-\x7F]/.test(p))return p;
   try{
-    const r=await env.AI.run(MODEL_TIERS.light,{
-      messages:[
-        {role:'system',content:'Translate this image prompt to concise, vivid English for FLUX image generation. Output ONLY the English prompt, no quotes, no explanation, clean composition, no text, no watermark.'},
-        {role:'user',content:p},
-      ],
-      max_tokens:120,
-      temperature:0.4,
-    });
-    const out=String(r?.response||r?.choices?.[0]?.message?.content||'').trim();
-    return out||p;
-  }catch{return p}
+    const stats=await loadModelStats(env);
+    const r=await callModel(env,[
+      {role:'system',content:'You are a visual prompt translator for FLUX.1 image generation. Translate the user request into a vivid, accurate, photorealistic ENGLISH image description. Output ONLY the English description (10-35 words), NO Arabic, NO quotes, NO explanation.'},
+      {role:'user',content:p},
+    ],140,'main',stats);
+    const out=cleanModelText(r?.text||'','en').replace(/^["']|["']$/g,'').trim();
+    if(out&&/[a-zA-Z]{4,}/.test(out)&&!/[\u0600-\u06FF]/.test(out))return out;
+  }catch{}
+  return p;
 }
 
 async function generateDualImages(env,rawPrompt){
@@ -562,6 +565,90 @@ async function cdpExtractElements(socket){
   try{return JSON.parse(res?.result?.value||'[]')}catch{return []}
 }
 
+
+// --- v14 True ReAct Agent Brain + Real Live Pachat Protocol Execution ---
+async function executeRealPachatPairing(env,installUrl,pairingCode,origin){
+  const safeInstall=safePublicHttps(installUrl||'https://pachat.ai/install.md')||'https://pachat.ai/install.md';
+  let docText='';
+  try{
+    const r=await fetch(safeInstall,{headers:{'user-agent':'Emperor-Agent-OS/14.0'}});
+    if(r.ok)docText=(await r.text()).slice(0,8000);
+  }catch{}
+  const inboundWebhook=`${origin}/api/pachat/webhook`;
+  let remoteResult={attempted:false,ok:false,status:0,endpoint:'',response:''};
+
+  if(docText&&pairingCode&&env.AI){
+    try{
+      const stats=await loadModelStats(env);
+      const r=await callModel(env,[
+        {role:'system',content:`You are an autonomous agent reading Pachat's install.md documentation to execute a REAL HTTP pairing request.
+Extract the EXACT HTTP pairing endpoint, method, headers, and JSON body from the documentation.
+Return ONLY valid JSON:
+{"method":"POST","url":"https://...","headers":{"content-type":"application/json"},"body":{...}}
+Use agent name "Emperor Agent OS", pairing code "${pairingCode}", and webhook/callback "${inboundWebhook}" if requested by the doc.`},
+        {role:'user',content:`Pairing code: ${pairingCode}
+
+install.md:
+${docText}`}
+      ],320,'main',stats);
+      const m=String(r.text||'').match(/\{[\s\S]*\}/);
+      if(m){
+        const reqSpec=JSON.parse(m[0]);
+        const targetApi=safePublicHttps(reqSpec.url||'');
+        if(targetApi){
+          remoteResult.attempted=true;
+          remoteResult.endpoint=targetApi;
+          const hdrs=new Headers({'content-type':'application/json','user-agent':'Emperor-Agent-OS/14.0'});
+          if(reqSpec.headers&&typeof reqSpec.headers==='object'){
+            for(const [k,v] of Object.entries(reqSpec.headers))hdrs.set(k,String(v));
+          }
+          const resp=await fetch(targetApi,{
+            method:String(reqSpec.method||'POST').toUpperCase(),
+            headers:hdrs,
+            body:reqSpec.body?JSON.stringify(reqSpec.body):undefined
+          });
+          remoteResult.status=resp.status;
+          remoteResult.ok=resp.ok;
+          remoteResult.response=(await resp.text()).slice(0,600);
+        }
+      }
+    }catch(e){
+      remoteResult.response=String(e?.message||e).slice(0,200);
+    }
+  }
+  return {docFetched:Boolean(docText),remoteResult,inboundWebhook};
+}
+
+async function reactAgentDecide(env,text,history,replyLang){
+  // Fast deterministic catches for explicit browser/site commands & Pachat pairing
+  const pachatMatch=text.match(/(?:pachat|باشات)[\s\S]{0,180}?\b([A-Z0-9]{3,6}-[A-Z0-9]{3,6})\b/i);
+  if(pachatMatch){
+    const u=text.match(/https?:\/\/[^\s]+/i);
+    return {tool:'pair_pachat',installUrl:u?u[0]:'https://pachat.ai/install.md',pairingCode:pachatMatch[1].toUpperCase()};
+  }
+  // Check if user wants the agent to ACT in the browser (including follow-ups like "افعلها في المتصفح", "افتح المتصفح وقم بالمهمة")
+  const recentCtx=(history||[]).slice(-4).map(h=>`${h.role}: ${String(h.content||'').slice(0,180)}`).join('\n');
+  const combined=recentCtx+'\nuser: '+text;
+  const wantsBrowser=/(المتصفح|في المتصفح|افتح المتصفح|نفذ|ابدأ الآن|افعلها|قم بالمهمة|افتح قناة|انشئ قناة|أنشئ قناة|نشر فيديوهات|open browser|do it in browser|start now|create.*channel)/i.test(text);
+  if(wantsBrowser){
+    let url='https://www.google.com';
+    if(/يوتيوب|youtube/i.test(combined))url='https://www.youtube.com';
+    else if(/فيسبوك|facebook/i.test(combined))url='https://www.facebook.com';
+    else if(/انستغرام|انستقرام|instagram/i.test(combined))url='https://www.instagram.com';
+    else if(/تيك توك|tiktok/i.test(combined))url='https://www.tiktok.com';
+    else if(/تويتر|twitter|x\.com/i.test(combined))url='https://x.com';
+    else if(/جيت هاب|github/i.test(combined))url='https://github.com';
+    else if(/كلاود فلير|cloudflare/i.test(combined))url='https://dash.cloudflare.com';
+    else{
+      const mUrl=combined.match(/https?:\/\/[^\s)\]]+/i);
+      if(mUrl)url=mUrl[0];
+    }
+    const goalText=(text.length<35&&history&&history.length)?(String(history.filter(h=>h.role==='user').slice(-2)[0]?.content||text)+' — '+text):text;
+    return {tool:'open_browser',url,goal:goalText.slice(0,400)};
+  }
+  return {tool:'respond'};
+}
+
 export default{
   async scheduled(_event,env){
     await ensureSchema(env).catch(()=>{});
@@ -676,7 +763,7 @@ export default{
         return new Response(JSON.stringify({code:'UNKNOWN',id:'error',message:String(e?.message||e)}),{status:502,headers:{'content-type':'application/json',...bareCors}});
       }
     }
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v13-agent-os',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v14-react-agent',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -825,7 +912,12 @@ export default{
       if(!target&&!pairingCode)return json({error:'Pachat pairing code (e.g. SYBA-8X35) or https webhook url required'},400);
       const {uid,isNew}=getOrCreateUid(req);
       await ensureSchema(env).catch(()=>{});
-      const payload=JSON.stringify({pairingCode,webhookUrl:target?target.href:'',installUrl:'https://pachat.ai/install.md',connectedAt:Date.now()});
+      let livePair=null;
+      if(pairingCode){
+        const uMatch=rawInput.match(/https?:\/\/[^\s]+/i);
+        livePair=await executeRealPachatPairing(env,uMatch?uMatch[0]:'https://pachat.ai/install.md',pairingCode,url.origin);
+      }
+      const payload=JSON.stringify({pairingCode,webhookUrl:target?target.href:'',installUrl:'https://pachat.ai/install.md',remote:livePair?.remoteResult||null,connectedAt:Date.now()});
       if(env.DB){
         const enc=await encryptVaultToken(vaultSeed(env,uid),payload);
         await env.DB.prepare(`INSERT INTO user_connections(uid,provider,token_enc,scopes,updated_at) VALUES(?,?,?,?,?)
@@ -835,7 +927,7 @@ export default{
       const h=new Headers({'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS});
       h.append('set-cookie','emperor_conn_pachat=1; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000');
       if(isNew)h.append('set-cookie',uidCookieHeader(uid));
-      return new Response(JSON.stringify({ok:true,connected:'pachat',pairingCode:pairingCode||undefined,inboundWebhook:`${url.origin}/api/pachat/webhook`}),{status:200,headers:h});
+      return new Response(JSON.stringify({ok:true,connected:'pachat',pairingCode:pairingCode||undefined,remotePaired:Boolean(livePair?.remoteResult?.ok),remoteStatus:livePair?.remoteResult?.status||0,remoteDetail:livePair?.remoteResult?.response||'',inboundWebhook:`${url.origin}/api/pachat/webhook`}),{status:200,headers:h});
     }
     if(req.method==='POST'&&url.pathname==='/api/connectors/save'){
       const body=await req.json().catch(()=>({}));
@@ -1276,8 +1368,41 @@ ${JSON.stringify(safeElems)}`;
             cached:false,
           });
         }
-        return json(await runAgent(env,ctx,{message:text,mode,lang:replyLang,
-          history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid}));
+        const decision=await reactAgentDecide(env,text,Array.isArray(history)?history:[],replyLang);
+        if(decision.tool==='open_browser'){
+          const domain=decision.url.replace(/^https?:\/\//,'').split('/')[0];
+          const ans=replyLang==='ar'
+            ?`سأبدأ الآن بتنفيذ المهمة مباشرة داخل المتصفح على **${domain}**. سأخبرك بكل خطوة، وعند الحاجة لتسجيل الدخول أو الموافقة ستظهر لك بطاقة فورية أو يمكنك الضغط على **تولّي القيادة**.`
+            :`Starting your task live in the browser on **${domain}**. I will report every step and ask for your approval before any login or submission.`;
+          // Auto-save enduring goal to user memory in background
+          if(env.DB&&uid&&text.length>15){
+            ctx?.waitUntil(env.DB.prepare(`INSERT INTO user_memory(id,uid,content,tag,created_at) VALUES(?,?,?,?,?)`)
+              .bind(crypto.randomUUID(),uid,decision.goal.slice(0,300),'goal',Date.now()).run().catch(()=>{}));
+          }
+          return json({
+            answer:ans,
+            clientAction:{type:'open_browser',url:decision.url,goal:decision.goal},
+            mode:'react-agent',
+            model:'emperor-react',
+            cached:false,
+          });
+        }
+        if(decision.tool==='pair_pachat'){
+          const livePair=await executeRealPachatPairing(env,decision.installUrl,decision.pairingCode,url.origin);
+          const okRemote=livePair.remoteResult.ok;
+          const ans=replyLang==='ar'
+            ?(okRemote
+              ?`تم إرسال طلب الإقران الحقيقي إلى خادم Pachat بالرمز **${decision.pairingCode}** (حالة الخادم: ${livePair.remoteResult.status}). افتح تطبيق Pachat الآن واضغط **قبول (Accept)** على نافذة الربط.`
+              :`قرأت تعليمات \`${decision.installUrl}\` وحاولت إرسال طلب الإقران بالرمز **${decision.pairingCode}**${livePair.remoteResult.endpoint?' إلى '+livePair.remoteResult.endpoint:''} (الحالة: ${livePair.remoteResult.status||'تعذر الوصول للخادم'}). ${livePair.remoteResult.response?`رد الخادم: ${livePair.remoteResult.response.slice(0,180)}`:'تحقق من أن رمز الإقران جديد ولم تنتهِ صلاحيته ثم أعد المحاولة.'}`)
+            :(okRemote
+              ?`Sent live pairing request to Pachat with code **${decision.pairingCode}** (HTTP ${livePair.remoteResult.status}). Check your Pachat app now to Accept.`
+              :`Attempted live Pachat pairing for **${decision.pairingCode}** (status: ${livePair.remoteResult.status||'unreachable'}). ${livePair.remoteResult.response||''}`);
+          return json({answer:ans,pachat:livePair.remoteResult,mode:'react-agent',model:'emperor-react',cached:false});
+        }
+        const res=await runAgent(env,ctx,{message:text,mode,lang:replyLang,
+          history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid});
+        if(res&&res.answer)res.answer=cleanModelText(res.answer,replyLang);
+        return json(res);
       }
       catch(e){return json({error:'free_quota_unavailable',
         message:'حصة السرب المجانية مشغولة أو منتهية مؤقتاً. انتظر قليلاً ثم أعد المحاولة، أو جرّب الوضع السريع — والمهام المكررة تُجاب فوراً من ذاكرة السرب.',

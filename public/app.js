@@ -1055,7 +1055,9 @@ async function send(){
         const r=await fetch('/api/pachat/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:setupReq.prompt||text,webhookUrl:setupReq.url||''})});
         const d=await r.json();
         if(d.ok){
-          const msg=lang==='ar'?`تم ربط تطبيق Pachat بنجاح${d.pairingCode?' برمز الإقران: '+d.pairingCode:''}.`:`Pachat connected${d.pairingCode?' with pairing code: '+d.pairingCode:''}.`;
+          const msg=d.remotePaired
+            ?(lang==='ar'?`تم إرسال طلب الربط الحقيقي إلى Pachat بالرمز ${d.pairingCode||''} (HTTP ${d.remoteStatus}). افتح تطبيق Pachat الآن واضغط قبول.`:`Live pairing sent to Pachat (${d.pairingCode||''}, HTTP ${d.remoteStatus}). Tap Accept in Pachat.`)
+            :(lang==='ar'?`تم حفظ رمز Pachat (${d.pairingCode||''})، لكن خادم Pachat أعاد: ${d.remoteDetail||('HTTP '+d.remoteStatus)}. تأكد من أن الكود جديد ولم تنتهِ صلاحيته.`:`Saved Pachat code (${d.pairingCode||''}), server replied: ${d.remoteDetail||d.remoteStatus}`);
           addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();
         }else{addAnswer(d.error||t().err,{})}
       }catch{addAnswer(t().err,{})}
@@ -1112,6 +1114,7 @@ async function send(){
     setOrb('done');
     setTimeout(()=>setOrb('idle'),1400);
     if(data.answer)addAnswer(data.answer,data);
+      if(data.clientAction&&data.clientAction.type==='open_browser'){runInlineBrowserTask(data.clientAction.url,data.clientAction.goal)}
     if(data.images&&data.images.length)addImageGallery({images:data.images,prompt:text});
     history.push({role:'assistant',content:data.answer||'',images:data.images});
     persistCurrentSession();
