@@ -61,6 +61,7 @@
       <span class="orb-core"><svg viewBox="0 0 24 24"><path d="M3 18.5h18M4.2 18.5 2.6 8.2l5.9 3.9L12 5l3.5 7.1 5.9-3.9-1.6 10.3z"/></svg></span>
       <span class="orb-node n1"></span><span class="orb-node n2"></span><span class="orb-node n3"></span>
     </div>
+    <div id="agentNameLabel" class="agent-name-label">الإمبراطور</div>
     <h1 id="title">ماذا نُنجز؟</h1>
   </section>
 
@@ -73,12 +74,19 @@
 </main>
 
 <footer>
+  <div id="attachPreview" class="attach-preview" hidden></div>
   <div class="composer" id="composer">
     <div class="modes" role="tablist" aria-label="الوضع">
       <button id="modeSwarm" class="active" role="tab" aria-selected="true">سرب</button>
       <button id="modeFast" role="tab" aria-selected="false">سريع</button>
     </div>
+    <button id="attachBtn" class="comp-icon-btn" type="button" aria-label="إرفاق ملف أو صورة أو فيديو" title="إرفاق ملف">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>
+    </button>
     <textarea id="input" rows="1" placeholder="اكتب مهمتك…" aria-label="مهمتك" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+    <button id="micBtn" class="comp-icon-btn" type="button" aria-label="مكالمة صوتية" title="تحدّث مع الوكيل">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8"/></svg>
+    </button>
     <button id="send" aria-label="إرسال">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6.5 6.5L12 5l6.5 6.5"/></svg>
     </button>

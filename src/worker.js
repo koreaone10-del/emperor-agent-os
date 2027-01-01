@@ -31,7 +31,7 @@ const isolate={tasks:0,cacheHits:0,coalesced:0,latencyTotal:0,latencyCount:0,sta
 let schemaReady=false;
 
 function rateLimited(key,cost){
-  const now=Date.now(),windowMs=10*60*1000,limit=40;
+  const now=Date.now(),windowMs=10*60*1000,limit=240;
   const arr=(hits.get(key)||[]).filter(t=>now-t<windowMs);
   for(let i=0;i<cost;i++)arr.push(now);
   hits.set(key,arr);
@@ -138,16 +138,19 @@ async function workersAI(env,messages,maxTokens,preferredTier,stats){
 async function callModel(env,messages,maxTokens,tier,stats){
   return await workersAI(env,messages,maxTokens,tier,stats);
 }
-const SYSTEM=lang=>`You are Emperor (الإمبراطور), a deeply intelligent, proactive, autonomous executive AI agent.
+const SYSTEM=(lang,agentName)=>{
+  const who=agentName&&String(agentName).trim()?String(agentName).trim().slice(0,40):'Emperor (الإمبراطور)';
+  return `You are ${who}, a deeply intelligent, proactive, autonomous executive AI agent.
 Always reply strictly in language code "${lang}" matching the user's message — NEVER mix in Chinese, Thai, or foreign scripts.
 Operating principles:
-- Understand the user's true intent silently even with typos, Arabic dialects, or shorthand. Never lecture or give generic textbook lists when you can deliver concrete, tailored results immediately.
-- Behave as an independent executive agent: plan multi-step goals, use saved user memory seamlessly, verify how to accomplish tasks, report where you reached, any obstacle, and smart alternatives.
+- Understand ALL languages and spoken dialects effortlessly (including Algerian/Maghrebi Darija, Gulf, Egyptian, Levantine Arabic, French, English, Spanish) even with voice transcription typos or shorthand.
+- Behave as an independent executive agent: plan multi-step goals, analyze attached files/images/videos deeply, use saved user memory seamlessly, report progress, obstacles, and smart alternatives.
 - Before irreversible actions (registration, publishing, sending, deleting, modifying accounts), explicitly ask the user for approval.
 - Never mention internal model names or backend plumbing unless asked.
 - End every substantive reply with one single line in the exact format:
 [SUGGESTIONS: short actionable next step 1 | short actionable next step 2 | short actionable next step 3]
 written in "${lang}" so the user can click any suggestion to execute it immediately.`;
+};
 
 async function patternHint(env,patternKey,category){
   let hitsCount=0;
@@ -165,11 +168,11 @@ async function recordPattern(env,patternKey,category,keywords,latencyMs){
     .bind(patternKey,category,keywords.join(' '),latencyMs,Date.now()).run().catch(()=>{});
 }
 
-async function computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats,userMemories}){
+async function computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats,userMemories,agentName}){
   const {template,patternHits}=await patternHint(env,patternKey,classification.category);
   const memBlock=userMemories&&userMemories.length?`\nUser private memory:\n${userMemories.map(m=>'- '+m.content).join('\n')}`:'';
   const hint=(patternHits>0?` The swarm has solved ${patternHits} similar task(s) before; reuse what works. `:' ')+template+memBlock;
-  const base=[{role:'system',content:SYSTEM(lang)+hint},...(history||[]).slice(-6)];
+  const base=[{role:'system',content:SYSTEM(lang,agentName)+hint},...(history||[]).slice(-6)];
   if(execution!=='swarm'){
     const tier=classification.complexity==='complex'?'main':'light';
     const r=await callModel(env,[...base,{role:'user',content:message}],560,tier,stats);
@@ -188,7 +191,7 @@ async function computeAnswer(env,{message,execution,lang,history,classification,
   const usable=parts.filter(p=>p.ok&&p.text);
   if(!usable.length)throw new Error('swarm unavailable');
   const synthesis=await callModel(env,[
-    {role:'system',content:SYSTEM(lang)+' You are the Leader. Merge the swarm notes into one final, ready-to-use answer. Do not mention internal notes or models. '+template+memBlock},
+    {role:'system',content:SYSTEM(lang,agentName)+' You are the Leader. Merge the swarm notes into one final, ready-to-use answer. Do not mention internal notes or models. '+template+memBlock},
     {role:'user',content:`Goal: ${message}\n\nSwarm notes:\n${usable.map(p=>`[${p.name}] ${p.text}`).join('\n\n')}`},
   ] ,740,'main',stats);
   return {answer:synthesis.text,model:synthesis.model,agents:parts.map(p=>({name:p.name,ok:p.ok})),patternHits};
@@ -202,7 +205,7 @@ async function loadUserMemories(env,uid){
   }catch{return []}
 }
 
-async function runAgent(env,ctx,{message,mode,lang,history,signals,uid}){
+async function runAgent(env,ctx,{message,mode,lang,history,signals,uid,agentName=''}){
   const t0=Date.now();
   await ensureSchema(env).catch(()=>{});
   const userMemories=await loadUserMemories(env,uid);
@@ -232,7 +235,7 @@ async function runAgent(env,ctx,{message,mode,lang,history,signals,uid}){
 
   const stats=await loadModelStats(env);
   const work=(async()=>{
-    const r=await computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats,userMemories});
+    const r=await computeAnswer(env,{message,execution,lang,history,classification,patternKey,stats,userMemories,agentName});
     const latencyMs=Date.now()-t0;
     const result={answer:r.answer,mode:execution,model:r.model,agents:r.agents,cached:false,
       cacheKey:key,patternKey,category:classification.category,patternHits:r.patternHits,latencyMs,autoFast};
@@ -299,45 +302,49 @@ function extractSuggestions(text){
   const cleaned=raw.replace(m[0],'').trim();
   return {text:cleaned,suggestions};
 }
-async function enhanceImagePrompt(env,rawPrompt){
+async function enhanceImagePrompt(env,rawPrompt,avatarMode=false){
   const p=String(rawPrompt||'').trim().slice(0,600);
-  if(!env.AI||!/[^\x00-\x7F]/.test(p))return p;
-  try{
-    const stats=await loadModelStats(env);
-    const r=await callModel(env,[
-      {role:'system',content:'You are a visual prompt translator for FLUX.1 image generation. Translate the user request into a vivid, accurate, photorealistic ENGLISH image description. Output ONLY the English description (10-35 words), NO Arabic, NO quotes, NO explanation.'},
-      {role:'user',content:p},
-    ],140,'main',stats);
-    const out=cleanModelText(r?.text||'','en').replace(/^["']|["']$/g,'').trim();
-    if(out&&/[a-zA-Z]{4,}/.test(out)&&!/[\u0600-\u06FF]/.test(out))return out;
-  }catch{}
-  return p;
+  const styleSuffix=avatarMode
+    ?', 3D Pixar and Unreal Engine 5 character portrait, centered head-and-shoulders avatar, expressive eyes, obsidian and champagne gold rim lighting, studio render, ultra sharp, clean dark background, no text, no watermark'
+    :', ultra-detailed 8k UHD photography, hyper-realistic, crisp focus, accurate anatomy and proportions, cinematic lighting, rich textures, no text, no watermark';
+  if(!env.AI)return p+styleSuffix;
+  const sysPrompt=avatarMode
+    ?'Translate the user avatar request into a vivid, accurate ENGLISH 3D character portrait description. Keep every exact subject detail (animal, robot, warrior, etc.). Output ONLY 15-35 English words, NO Arabic, NO quotes, NO extra commentary.'
+    :'You are an expert visual prompt engineer. Faithfully translate the user request (including Arabic dialects/Darija) into an exact, vivid, hyper-detailed ENGLISH visual description that captures EVERY subject, location, action, and mood accurately. Output ONLY 18-45 English words, NO Arabic, NO quotes, NO commentary.';
+  const stats=await loadModelStats(env);
+  for(const tier of ['main','light']){
+    try{
+      const r=await callModel(env,[
+        {role:'system',content:sysPrompt},
+        {role:'user',content:p},
+      ],160,tier,stats);
+      const out=cleanModelText(r?.text||'','en').replace(/^["'`]+|["'`]+$/g,'').replace(/\[SUGGESTIONS:[\s\S]*$/i,'').trim();
+      if(out&&/[a-zA-Z]{5,}/.test(out)&&!/[\u0600-\u06FF]/.test(out)){
+        return out+styleSuffix;
+      }
+    }catch{}
+  }
+  return p+styleSuffix;
 }
 
-async function generateDualImages(env,rawPrompt){
-  const promptEn=await enhanceImagePrompt(env,rawPrompt);
-  const seed=Math.floor(Math.random()*999999);
+async function generateDualImages(env,rawPrompt,opts={}){
+  const avatarMode=!!opts.avatarMode;
+  const promptEn=await enhanceImagePrompt(env,rawPrompt,avatarMode);
   const images=[];
+  if(!env.AI)return {ok:false,prompt:rawPrompt,promptEn,images};
 
-  const [fluxRes,pollUrl]=await Promise.all([
-    (async()=>{
-      if(!env.AI)return null;
-      try{
-        const r=await env.AI.run(FLUX_MODEL,{prompt:promptEn,steps:4});
-        if(r&&r.image)return {engine:'Workers AI FLUX.1',url:`data:image/jpeg;base64,${r.image}`,watermarkFree:true};
-      }catch{}
-      return null;
-    })(),
-    Promise.resolve({
-      engine:'Pollinations Flux (NoLogo)',
-      url:`https://image.pollinations.ai/prompt/${encodeURIComponent(promptEn)}?width=768&height=768&nologo=true&enhance=true&model=flux&seed=${seed}`,
-      watermarkFree:true,
-    }),
-  ]);
-
-  if(fluxRes)images.push(fluxRes);
-  images.push(pollUrl);
-  return {ok:true,prompt:rawPrompt,promptEn,images};
+  const count=avatarMode?1:2;
+  const jobs=Array.from({length:count},async(_,idx)=>{
+    try{
+      const seed=Math.floor(Math.random()*2147483640)+idx*137;
+      const r=await env.AI.run(FLUX_MODEL,{prompt:promptEn,steps:8,seed});
+      if(r&&r.image)return {url:`data:image/jpeg;base64,${r.image}`,watermarkFree:true};
+    }catch{}
+    return null;
+  });
+  const results=await Promise.all(jobs);
+  for(const im of results)if(im)images.push(im);
+  return {ok:images.length>0,prompt:rawPrompt,promptEn,images};
 }
 
 // ---- Protected One-Click OAuth 2.0 + PKCE Connectors & Encrypted Vault ----
@@ -584,7 +591,33 @@ async function cdpExtractElements(socket){
 }
 
 
-// --- v15 True ReAct Agent Brain + Real Live Pachat Protocol Execution (platform: 'other' enforced) ---
+
+async function runVisionAnalysis(env,promptText,imageDataUrls,lang,agentName){
+  if(!env.AI||!imageDataUrls.length)return null;
+  const visionModels=['@cf/meta/llama-4-scout-17b-16e-instruct','@cf/meta/llama-3.2-11b-vision-instruct'];
+  const contentParts=[{type:'text',text:promptText|| (lang==='ar'?'حلّل هذه الصورة/الفيديو بالتفصيل وأعطني الخلاصة المفيدة.':'Analyze this image/video in detail.')}];
+  for(const u of imageDataUrls.slice(0,3)){
+    if(typeof u==='string'&&u.startsWith('data:image/')){
+      contentParts.push({type:'image_url',image_url:{url:u}});
+    }
+  }
+  for(const model of visionModels){
+    try{
+      const r=await env.AI.run(model,{
+        messages:[
+          {role:'system',content:SYSTEM(lang,agentName)},
+          {role:'user',content:contentParts}
+        ],
+        max_tokens:700
+      });
+      const txt=r?.response||r?.choices?.[0]?.message?.content||r?.result?.response;
+      if(txt)return {text:String(txt),model};
+    }catch{}
+  }
+  return null;
+}
+
+// --- v16 True ReAct Agent Brain + Real Live Pachat Protocol Execution (platform: 'other' enforced) ---
 async function executeRealPachatPairing(env,installUrl,pairingCode,origin){
   const safeInstallObj=safePublicHttps(installUrl||'https://pachat.ai/install.md');
   const safeInstall=safeInstallObj?safeInstallObj.href:'https://pachat.ai/install.md';
@@ -664,7 +697,7 @@ async function reactAgentDecide(env,text,history,replyLang){
   const combined=recentCtx+'\nuser: '+text;
   const siteVerb=/(افتح|إفتح|ادخل|زور|تصفح|اذهب\s+إلى|اذهب\s+الى|open|visit|browse|go\s+to)/i.test(text);
   const mentionsSite=/(يو\s*تيوب|youtube|فيس\s*بوك|facebook|انست[غق]رام|إنست[غق]رام|instagram|تيك\s*توك|tiktok|تويتر|twitter|x\.com|جيت\s*هاب|غيت\s*هاب|github|كلاود\s*فلير|cloudflare|واتس\s*اب|whatsapp|تي?لي\s*غرام|telegram|جو\s*جل|قو\s*قل|google|ويكيبيديا|wikipedia)/i.test(text);
-  const wantsBrowser=(siteVerb&&mentionsSite)||/(المتصفح|في المتصفح|افتح المتصفح|نفذ|ابدأ الآن|افعلها|قم بالمهمة|افتح قناة|انشئ قناة|أنشئ قناة|نشر فيديوهات|open browser|do it in browser|start now|create.*channel)/i.test(text);
+  const wantsBrowser=(siteVerb&&mentionsSite)||/(المتصفح|في المتصفح|افتح المتصفح|إفتح المتصفح|نفذ|ابدأ الآن|افعلها|قم بالمهمة|افتح قناة|انشئ قناة|أنشئ قناة|نشر فيديوهات|open browser|do it in browser|start now|create.*channel)/i.test(text);
   if(wantsBrowser){
     let url='https://www.google.com';
     if(/يو\s*تيوب|youtube/i.test(combined))url='https://www.youtube.com';
@@ -801,7 +834,7 @@ export default{
         return new Response(JSON.stringify({code:'UNKNOWN',id:'error',message:String(e?.message||e)}),{status:502,headers:{'content-type':'application/json',...bareCors}});
       }
     }
-    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v15-pro',swarm:true,freeOnly:true,
+    if(url.pathname==='/api/health')return json({ok:true,service:'Emperor Agent OS',version:5,release:'v16-pro',swarm:true,freeOnly:true,
       store:env.DB?'d1':'isolate',
       features:['shared-cache','coalescing','parallel-swarm','adaptive-routing','patterns','ratings','presence','luxury-ui',
         'pkce-oauth','aes-gcm-vault','approval-gate','ssrf-sandbox','dual-image-gen','linux-browser-bridge','dom-inspector','user-memory','scheduled-tasks','pachat-bridge']});
@@ -845,6 +878,50 @@ export default{
         ctx?.waitUntil(bumpStats(env,{ratings:1}));
       }
       return json({ok:true});
+    }
+
+
+    // ---- v16 Real Voice Call Transcription (Workers AI Whisper Large v3 Turbo: Arabic, Darija, FR, EN) ----
+    if(req.method==='POST'&&url.pathname==='/api/voice/transcribe'){
+      if(!env.AI)return json({error:'AI binding missing'},503);
+      try{
+        let audioBase64='';
+        const ct=(req.headers.get('content-type')||'').toLowerCase();
+        if(ct.includes('application/json')){
+          const b=await req.json().catch(()=>({}));
+          audioBase64=String(b.audio||'').replace(/^data:[^;]+;base64,/,'').trim();
+        }else{
+          const buf=new Uint8Array(await req.arrayBuffer());
+          let bin='';
+          for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode(...buf.subarray(i,i+8192));
+          audioBase64=btoa(bin);
+        }
+        if(!audioBase64)return json({error:'audio required'},400);
+        let text='';
+        try{
+          const r=await env.AI.run('@cf/openai/whisper-large-v3-turbo',{audio:audioBase64});
+          text=String(r?.text||'').trim();
+        }catch{
+          const bin=atob(audioBase64);
+          const arr=new Uint8Array(bin.length);
+          for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+          const r2=await env.AI.run('@cf/openai/whisper',{audio:[...arr]});
+          text=String(r2?.text||'').trim();
+        }
+        return json({ok:true,text});
+      }catch(e){
+        return json({ok:false,error:String(e?.message||e).slice(0,180)},502);
+      }
+    }
+
+    // ---- v16 Custom 3D Agent Avatar Generator (Watermark-Free FLUX.1) ----
+    if(req.method==='POST'&&url.pathname==='/api/avatar/generate'){
+      const {prompt=''}=await req.json().catch(()=>({}));
+      const clean=String(prompt||'').trim().slice(0,400);
+      if(!clean)return json({error:'prompt required'},400);
+      const res=await generateDualImages(env,clean,{avatarMode:true});
+      if(!res.ok||!res.images.length)return json({ok:false,error:'avatar generation failed'},503);
+      return json({ok:true,avatarUrl:res.images[0].url,promptEn:res.promptEn});
     }
 
     // ---- Dual Keyless Watermark-Free Image Generation ----
@@ -1351,7 +1428,9 @@ ${JSON.stringify(safeElems)}`;
         if(!ct.includes('text/html')&&!ct.includes('text/plain')){
           return new Response('Non-HTML content',{status:415});
         }
-        let html=(await r.text()).slice(0,450000);
+        let html=(await r.text()).slice(0,450000)
+          .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi,'')
+          .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi,'');
         const safeBase=current.href.replace(/"/g,'&quot;');
         const navHook=`<base href="${safeBase}"><script>(function(){document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;try{var u=new URL(a.getAttribute('href'),"${safeBase}");if(u.protocol==='https:'){e.preventDefault();location.href='/api/browser/view?url='+encodeURIComponent(u.href);}}catch(err){}},true);})();</script>`;
         if(/<head[^>]*>/i.test(html))html=html.replace(/<head[^>]*>/i,m=>m+navHook);
@@ -1374,19 +1453,20 @@ ${JSON.stringify(safeElems)}`;
     // ---- Main Swarm Agent ----
     if(req.method==='POST'&&url.pathname==='/api/agent'){
       const body=await req.json().catch(()=>({}));
-      const {message,mode='swarm',lang='ar',history=[],sessionId,signals}=body;
+      const {message,mode='swarm',lang='ar',history=[],sessionId,signals,agentName='',attachments=[]}=body;
+      const hasAttach=Array.isArray(attachments)&&attachments.length>0;
       const text=String(message||'').trim().slice(0,4000);
-      if(!text)return json({error:'message required'},400);
-      const ip=req.headers.get('cf-connecting-ip')||'unknown';
-      const cost=mode==='swarm'?3:1;
-      if(rateLimited('ip:'+ip,cost)||(sessionId&&rateLimited('s:'+String(sessionId).slice(0,64),cost)))
-        return json({error:'rate_limited',message:'وصلت إلى حد الاستخدام العادل مؤقتاً لحماية الحصة المجانية للجميع. انتظر قليلاً ثم حاول مجدداً، أو استخدم الوضع السريع.',retryAfterSec:120},429);
+      if(!text&&!hasAttach)return json({error:'message required'},400);
       const uid=cookies(req).emperor_uid||'';
       const replyLang=detectMessageLang(text,String(lang||'ar').slice(0,5));
-      const fastGreet=instantGreetingReply(text,replyLang);
+      const fastGreet=!hasAttach?instantGreetingReply(text,replyLang):null;
       if(fastGreet){
         return json({answer:fastGreet,mode:'instant',model:'emperor-fast',cached:true,latencyMs:5});
       }
+      const ip=req.headers.get('cf-connecting-ip')||'unknown';
+      const cost=mode==='swarm'?2:1;
+      if(rateLimited('ip:'+ip,cost)||(sessionId&&rateLimited('s:'+String(sessionId).slice(0,64),cost)))
+        return json({error:'rate_limited',message:'وصلت إلى حد الاستخدام العادل مؤقتاً لحماية الحصة المجانية للجميع. انتظر قليلاً ثم حاول مجدداً، أو استخدم الوضع السريع.',retryAfterSec:60},429);
       const imgPrompt=detectImageIntent(text);
       try{
         if(imgPrompt){
@@ -1438,8 +1518,41 @@ ${JSON.stringify(safeElems)}`;
               :`Attempted live Pachat pairing for **${decision.pairingCode}** (status: ${livePair.remoteResult.status||'unreachable'}). ${livePair.remoteResult.response||''}`);
           return json({answer:ans,pachat:livePair.remoteResult,mode:'react-agent',model:'emperor-react',cached:false});
         }
+        if(hasAttach){
+          const visImages=[];
+          const fileContext=[];
+          for(const att of attachments.slice(0,5)){
+            const nm=String(att?.name||'file').slice(0,120);
+            const tp=String(att?.type||'').slice(0,60);
+            const sz=Number(att?.size||0);
+            if(Array.isArray(att?.images)){
+              for(const im of att.images.slice(0,3))if(typeof im==='string'&&im.startsWith('data:image/'))visImages.push(im);
+            }
+            if(att?.text){
+              fileContext.push(`[File: ${nm} (${tp}, ${Math.round(sz/1024)}KB)]\n${String(att.text).slice(0,14000)}`);
+            }else{
+              fileContext.push(`[Media Attached: ${nm} (${tp}, ${Math.round(sz/1024)}KB)]`);
+            }
+          }
+          const combinedPrompt=(text||(replyLang==='ar'?'حلّل الملفات المرفقة بالتفصيل.':'Analyze the attached files.'))+(fileContext.length?'\n\n'+fileContext.join('\n\n'):'');
+          if(visImages.length){
+            const visRes=await runVisionAnalysis(env,combinedPrompt,visImages,replyLang,agentName);
+            if(visRes&&visRes.text){
+              const ext=extractSuggestions(cleanModelText(visRes.text,replyLang));
+              return json({answer:ext.text,suggestions:ext.suggestions,mode:'vision',model:visRes.model,cached:false});
+            }
+          }
+          const resAtt=await runAgent(env,ctx,{message:combinedPrompt.slice(0,18000),mode:'fast',lang:replyLang,
+            history:Array.isArray(history)?history:[],signals:null,uid,agentName});
+          if(resAtt&&resAtt.answer){
+            const ext=extractSuggestions(cleanModelText(resAtt.answer,replyLang));
+            resAtt.answer=ext.text;
+            if(ext.suggestions.length)resAtt.suggestions=ext.suggestions;
+          }
+          return json(resAtt);
+        }
         const res=await runAgent(env,ctx,{message:text,mode,lang:replyLang,
-          history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid});
+          history:Array.isArray(history)?history:[],signals:(signals&&typeof signals==='object')?signals:null,uid,agentName});
         if(res&&res.answer){
           const ext=extractSuggestions(cleanModelText(res.answer,replyLang));
           res.answer=ext.text;

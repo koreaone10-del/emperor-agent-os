@@ -108,7 +108,9 @@ test('e2e v10: /api/agent generates BOTH FLUX.1 and Pollinations images for Arab
   assert.equal(res.status, 200);
   assert.equal(data.images.length, 2);
   assert.ok(data.images[0].url.startsWith('data:image/jpeg;base64,'));
-  assert.ok(data.images[1].url.includes('nologo=true'));
+  assert.ok(data.images[1].url.startsWith('data:image/jpeg;base64,'));
+  assert.ok(!data.images.some(im => String(im.url).includes('pollinations')), 'No Pollinations watermarked URLs');
+  assert.equal(data.images[0].engine, undefined, 'No model names exposed under images');
 });
 
 test('e2e v10: Referral system credits +1B (1,000,000,000) tokens per verified invite and blocks duplicates', async () => {
@@ -164,11 +166,11 @@ test('e2e v10: /api/sessions saves, lists, and deletes user chat sessions', asyn
   assert.equal((await afterRes.json()).items.length, 0);
 });
 
-test('e2e v15: /api/health returns v15-pro with freeOnly and version 5', async () => {
+test('e2e v16: /api/health returns v16-pro with freeOnly and version 5', async () => {
   const env = { DB: createMockD1(), AI: createMockAI() };
   const d = await (await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/health'), env, { waitUntil() {} })).json();
   assert.equal(d.ok, true);
-  assert.equal(d.release, 'v15-pro');
+  assert.equal(d.release, 'v16-pro');
   assert.equal(d.version, 5);
   assert.equal(d.freeOnly, true);
 });
@@ -475,4 +477,74 @@ test('e2e v15: Pachat live pairing forces platform="other" even when LLM outputs
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('e2e v16: /api/voice/transcribe transcribes Darija/Arabic audio via Whisper Large v3 Turbo', async () => {
+  const env = {
+    DB: createMockD1(),
+    AI: createMockAI(async (model) => {
+      if (model.includes('whisper')) return { text: 'واش راك خويا افتح اليوتيوب' };
+      return { response: 'ok' };
+    }),
+  };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/voice/transcribe', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audio: 'UklGRiQAAABXQVZFZm10IBAAAAABAAEA' }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.ok, true);
+  assert.equal(d.text, 'واش راك خويا افتح اليوتيوب');
+});
+
+test('e2e v16: /api/avatar/generate creates a bespoke 3D watermark-free avatar portrait', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/avatar/generate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: 'أسد ذهبي ملكي ثلاثي الأبعاد' }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.ok, true);
+  assert.ok(d.avatarUrl.startsWith('data:image/jpeg;base64,'));
+});
+
+test('e2e v16: /api/agent analyzes uploaded image/video attachments via Vision model', async () => {
+  const env = {
+    DB: createMockD1(),
+    AI: createMockAI(async () => ({
+      response: 'يظهر في الفيديو المرفق مشهد واضح وعالي الجودة.\n[SUGGESTIONS: لخّص المحتوى | اكتب عنواناً جذاباً]',
+    })),
+  };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: 'حلل هذا الفيديو',
+      mode: 'fast',
+      lang: 'ar',
+      agentName: 'أطلس',
+      attachments: [{ name: 'clip.mp4', type: 'video/mp4', size: 15000000, text: 'Video duration: 12.0s', images: ['data:image/jpeg;base64,AAAA'] }],
+    }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.mode, 'vision');
+  assert.ok(d.answer.includes('مشهد واضح'));
+  assert.deepEqual(d.suggestions, ['لخّص المحتوى', 'اكتب عنواناً جذاباً']);
+});
+
+test('e2e v16: bare "افتح المتصفح" triggers open_browser immediately', async () => {
+  const env = { DB: createMockD1(), AI: createMockAI() };
+  const res = await worker.fetch(new Request('https://emperor-agent-os.koreaone10.workers.dev/api/agent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'افتح المتصفح', mode: 'fast', lang: 'ar', history: [] }),
+  }), env, { waitUntil() {} });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.mode, 'react-agent');
+  assert.equal(d.clientAction.type, 'open_browser');
 });

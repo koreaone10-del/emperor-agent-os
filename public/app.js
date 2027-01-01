@@ -76,7 +76,10 @@ function applyLang(){
   lang=langPref==='auto'?deviceLang():(TEXT[langPref]?langPref:deviceLang());
   document.documentElement.lang=lang;
   document.documentElement.dir=t().dir;
-  $('#brandName').textContent=t().brand;
+  const customNm=localStorage.getItem('emperor_agent_name')||'';
+  $('#brandName').textContent=customNm||t().brand;
+  const nmLbl=$('#agentNameLabel');
+  if(nmLbl)nmLbl.textContent=customNm||t().brand;
   $('#title').textContent=t().title;
   $('#input').placeholder=t().ph;
   $('#modeSwarm').textContent=t().swarm;
@@ -227,7 +230,6 @@ function addImageGallery(data){
     <div class="img-card">
       <img src="${esc(im.url)}" alt="${esc(data.prompt||'image')}" loading="eager">
       <div class="img-card-foot">
-        <span class="img-engine">${esc(im.engine)}</span>
         <div class="img-actions">
           <a href="${esc(im.url)}" download="emperor-img-${idx+1}.jpg" target="_blank" rel="noopener">${esc(t().download)}</a>
           <button type="button" data-share-img="${idx}">${esc(t().shareImg)}</button>
@@ -659,6 +661,9 @@ function detectTaskRequest(text){
 }
 function detectBrowserRequest(text){
   const s=String(text||'').trim();
+  if(/^(افتح|إفتح|شغل|شغّل|open|launch)\s+(ال)?متصفح( فقط)?$/i.test(s)||/^open\s+(the\s+)?browser$/i.test(s)){
+    return {url:'https://www.google.com',goal:s};
+  }
   const verb=/(قم بزيارة|زيارة|زور|زر|ادخل|إفتح|افتح|تصفح|افحص|اذهب إلى|اذهب الى|visit|open|browse|go to|inspect|navigate to)/i;
   const urlMatch=s.match(/https?:\/\/[^\s]+/i);
   if(urlMatch)return {url:urlMatch[0].replace(/[.,،؛!?)]+$/,''),goal:s};
@@ -919,14 +924,10 @@ async function runInlineBrowserTask(targetUrl,goal,opts={}){
         applyState(d);
         return d;
       }
-      if(r.status===429||/429|limit|quota/i.test(String(d.error||''))){
-        mountVirtualFallback(d.error||'429');
-        return null;
-      }
-      setStatus(d.error||(lang==='ar'?'تعذر تنفيذ الخطوة':'Step failed'));
+      mountVirtualFallback(d.error||('HTTP '+r.status));
       return null;
     }catch(e){
-      setStatus(String(e?.message||e));
+      mountVirtualFallback(String(e?.message||e));
       return null;
     }finally{
       setLoading(false);
@@ -1126,14 +1127,28 @@ async function runTextTask(text){
   await send();
 }
 
+let pendingAttachments=[];
+let lastInputWasVoice=false;
+
 async function send(){
   const input=$('#input');
   const text=input.value.trim();
-  if(!text||$('#send').disabled)return;
+  const hasAtt=pendingAttachments.length>0;
+  if((!text&&!hasAtt)||$('#send').disabled)return;
+  const voiceReply=lastInputWasVoice;
+  lastInputWasVoice=false;
+  const sentAtts=pendingAttachments.slice();
+  pendingAttachments=[];
+  renderAttachPreview();
+
   input.value='';input.style.height='auto';
-  addUser(text);
-  history.push({role:'user',content:text});
+  const userLabel=text||(lang==='ar'?('مرفق: '+sentAtts.map(a=>a.name).join('، ')):('Attached: '+sentAtts.map(a=>a.name).join(', ')));
+  addUser(userLabel);
+  history.push({role:'user',content:userLabel});
   persistCurrentSession();
+
+  // v16: Instant custom 3D avatar & name commands
+  if(text&&await handleIdentityCommand(text,sentAtts))return;
 
   if(isConnectIntent(text)){
     openSettings('connectors');return;
@@ -1204,23 +1219,35 @@ async function send(){
   $('#activity').hidden=false;
   scrollThread();
   try{
+    const customAgentName=localStorage.getItem('emperor_agent_name')||'';
     const res=await fetch('/api/agent',{method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({message:text+(linkedSites().length?'\n\n[مواقع مرتبطة بالمستخدم: '+linkedSites().map(s=>s.title+' — '+s.url).join(' | ')+']':''),mode,lang,history:history.slice(-8).map(m=>({role:m.role,content:m.content})),sessionId,
-        signals:contribute?localClassify(text):null})});
+      body:JSON.stringify({
+        message:text+(linkedSites().length?'\n\n[مواقع مرتبطة بالمستخدم: '+linkedSites().map(s=>s.title+' — '+s.url).join(' | ')+']':''),
+        mode,lang,
+        agentName:customAgentName,
+        attachments:sentAtts,
+        history:history.slice(-8).map(m=>({role:m.role,content:m.content})),
+        sessionId,
+        signals:contribute?localClassify(text):null
+      })});
     const data=await res.json().catch(()=>({}));
     if(!res.ok||(!data.answer&&!(data.images&&data.images.length)))throw new Error(data.message||t().err);
-    setOrb('done');
-    setTimeout(()=>setOrb('idle'),1400);
-    if(data.answer)addAnswer(data.answer,data);
-      if(data.clientAction&&data.clientAction.type==='open_browser'){runInlineBrowserTask(data.clientAction.url,data.clientAction.goal)}
+    setOrb('happy');
+    setTimeout(()=>setOrb('idle'),1800);
+    if(data.answer){
+      addAnswer(data.answer,data);
+      if(voiceReply)speakAnswer(data.answer);
+    }
+    if(data.clientAction&&data.clientAction.type==='open_browser'){runInlineBrowserTask(data.clientAction.url,data.clientAction.goal)}
     if(data.images&&data.images.length)addImageGallery({images:data.images,prompt:text});
     history.push({role:'assistant',content:data.answer||'',images:data.images});
     persistCurrentSession();
-    if(data.cacheKey&&!(data.images&&data.images.length))localCachePut(text,data.answer);
+    if(data.cacheKey&&!(data.images&&data.images.length)&&!hasAtt)localCachePut(text,data.answer);
     if(actionProvider)proposeApprovalCard(actionProvider,data.answer);
     refreshStats();
   }catch(e){
-    setOrb('idle');
+    setOrb('stressed');
+    setTimeout(()=>setOrb('idle'),1600);
     addAnswer(e.message&&e.message.length>8?e.message:t().err,{});
   }finally{
     $('#activity').hidden=true;
@@ -1293,3 +1320,327 @@ document.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>{
   proposeApprovalCard(b.dataset.share,lastAnswer||document.title);
 });
 if(new URLSearchParams(location.search).get('connected')){history.replaceState({},'',location.pathname);openSettings('connectors')}
+
+
+// --- v16 Custom 3D Reactive Avatar & Agent Name (Factory Default Until Changed) ---
+const DEFAULT_CROWN_SVG='<svg viewBox="0 0 24 24"><path d="M3 18.5h18M4.2 18.5 2.6 8.2l5.9 3.9L12 5l3.5 7.1 5.9-3.9-1.6 10.3z"/></svg>';
+
+function applyCustomIdentity(){
+  const savedName=localStorage.getItem('emperor_agent_name')||'';
+  const savedAvatar=localStorage.getItem('emperor_agent_avatar')||'';
+  const displayName=savedName||t().brand;
+  const brandEl=$('#brandName');
+  const lblEl=$('#agentNameLabel');
+  if(brandEl)brandEl.textContent=displayName;
+  if(lblEl)lblEl.textContent=displayName;
+  const orb=$('#orb');
+  const core=orb?.querySelector('.orb-core');
+  if(orb&&core){
+    if(savedAvatar){
+      orb.classList.add('has-avatar');
+      core.innerHTML=`<img class="avatar-3d" src="${esc(savedAvatar)}" alt="${esc(displayName)}">`;
+    }else{
+      orb.classList.remove('has-avatar');
+      core.innerHTML=DEFAULT_CROWN_SVG;
+    }
+  }
+}
+
+// Allow tapping the 3D avatar to upload a custom image directly
+const orbEl=$('#orb');
+if(orbEl){
+  orbEl.title=lang==='ar'?'اضغط لتغيير صورة الوكيل أو اطلب منه في المحادثة':'Tap to change agent avatar or ask in chat';
+  orbEl.onclick=()=>{
+    const picker=document.createElement('input');
+    picker.type='file';
+    picker.accept='image/*';
+    picker.onchange=async()=>{
+      const f=picker.files?.[0];
+      if(!f)return;
+      const dataUrl=await resizeImageFile(f,512,0.85);
+      if(dataUrl){
+        try{localStorage.setItem('emperor_agent_avatar',dataUrl)}catch{}
+        applyCustomIdentity();
+        setOrb('happy');
+        setTimeout(()=>setOrb('idle'),1600);
+        notifyUser(lang==='ar'?'تم تحديث صورة الوكيل':'Agent Avatar Updated');
+      }
+    };
+    picker.click();
+  };
+}
+
+async function handleIdentityCommand(text,sentAtts){
+  const s=String(text||'').trim();
+  // Reset to factory default
+  if(/(ارجع|استعد|اعادة ضبط|إعادة ضبط|رجّع|رجع).*(الاصلي|الأصلي|المصنع|الافتراضي)|reset\s+(your\s+)?(avatar|name|identity)/i.test(s)){
+    localStorage.removeItem('emperor_agent_name');
+    localStorage.removeItem('emperor_agent_avatar');
+    applyCustomIdentity();
+    setOrb('happy');
+    setTimeout(()=>setOrb('idle'),1500);
+    const msg=lang==='ar'?'تمت استعادة الاسم والصورة الافتراضية (ضبط المصنع) بنجاح.':'Restored factory default name and avatar.';
+    addAnswer(msg,{});history.push({role:'assistant',content:msg});persistCurrentSession();
+    return true;
+  }
+
+  const nameMatch=s.match(/(?:غيّر|غير|بدّل|بدل|سمّي|سمي|خلّي|خلي|change|set)\s+(?:إسمك|اسمك|نفسك|your\s+name)\s+(?:إلى|الى|لـ|ل|to)?\s*["«»']?([^\n,.،؛!?]{2,36})/i);
+  const avatarMatch=s.match(/(?:غيّر|غير|بدّل|بدل|خلّي|خلي|اجعل|change|set)\s+(?:صورتك|شعارك|أفاتارك|افاتارك|your\s+avatar|your\s+picture|your\s+image)\s+(?:إلى|الى|لـ|ل|to)?\s*(.+)/i);
+
+  if(!nameMatch&&!avatarMatch)return false;
+
+  const doneParts=[];
+  if(nameMatch){
+    let newName=nameMatch[1].replace(/\s+(?:و\s*(?:غيّر|غير|بدل|خلي)|and\s+change)[\s\S]*$/i,'').replace(/["«»']/g,'').trim().slice(0,32);
+    if(newName){
+      localStorage.setItem('emperor_agent_name',newName);
+      applyCustomIdentity();
+      doneParts.push(lang==='ar'?`تم تغيير اسمي فوراً إلى **${newName}**.`:`My name is now **${newName}**.`);
+    }
+  }
+
+  if(avatarMatch){
+    const uploadedImg=sentAtts?.find(a=>a.images&&a.images.length)?.images?.[0];
+    if(uploadedImg){
+      try{localStorage.setItem('emperor_agent_avatar',uploadedImg)}catch{}
+      applyCustomIdentity();
+      doneParts.push(lang==='ar'?'تم تعيين صورتك المرفقة كصورة ثلاثية الأبعاد تفاعلية للوكيل.':'Updated my 3D avatar with your attached photo.');
+    }else{
+      const avPrompt=avatarMatch[1].replace(/["«»']/g,'').trim().slice(0,220);
+      setOrb('thinking');
+      $('#activity').hidden=false;
+      try{
+        const r=await fetch('/api/avatar/generate',{
+          method:'POST',
+          headers:{'content-type':'application/json'},
+          body:JSON.stringify({prompt:avPrompt})
+        });
+        const d=await r.json().catch(()=>({}));
+        if(r.ok&&d.ok&&d.avatarUrl){
+          try{localStorage.setItem('emperor_agent_avatar',d.avatarUrl)}catch{}
+          applyCustomIdentity();
+          doneParts.push(lang==='ar'?`تم تصميم وتعيين صورتي ثلاثية الأبعاد الجديدة (${avPrompt}) بنجاح.`:`Generated and applied my new 3D avatar (${avPrompt}).`);
+        }else{
+          doneParts.push(lang==='ar'?'تعذّر توليد الصورة الجديدة الآن، حاول مرة أخرى بعد لحظة.':'Could not generate the new avatar right now.');
+        }
+      }catch{
+        doneParts.push(lang==='ar'?'تعذّر توليد الصورة الجديدة الآن.':'Could not generate the new avatar right now.');
+      }finally{
+        $('#activity').hidden=true;
+      }
+    }
+  }
+
+  setOrb('happy');
+  setTimeout(()=>setOrb('idle'),1800);
+  const reply=doneParts.join(' ');
+  addAnswer(reply,{});
+  history.push({role:'assistant',content:reply});
+  persistCurrentSession();
+  return true;
+}
+
+// --- v16 File, Image, Large Video & Audio Uploader ---
+function resizeImageFile(file,maxDim=1024,quality=0.82){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      URL.revokeObjectURL(url);
+      let w=img.width,h=img.height;
+      if(w>maxDim||h>maxDim){
+        if(w>h){h=Math.round(h*maxDim/w);w=maxDim}
+        else{w=Math.round(w*maxDim/h);h=maxDim}
+      }
+      const c=document.createElement('canvas');
+      c.width=w;c.height=h;
+      c.getContext('2d').drawImage(img,0,0,w,h);
+      resolve(c.toDataURL('image/jpeg',quality));
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);resolve('')};
+    img.src=url;
+  });
+}
+
+function extractVideoKeyframes(file){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);
+    const vid=document.createElement('video');
+    vid.muted=true;vid.playsInline=true;vid.preload='metadata';
+    const frames=[];
+    vid.onloadedmetadata=async()=>{
+      const dur=isFinite(vid.duration)&&vid.duration>0?vid.duration:1;
+      const points=dur>2?[dur*0.15,dur*0.5,dur*0.85]:[0.1];
+      const w=Math.min(720,vid.videoWidth||640);
+      const h=Math.round(w*((vid.videoHeight||360)/(vid.videoWidth||640)));
+      const c=document.createElement('canvas');
+      c.width=w;c.height=h;
+      const ctx2d=c.getContext('2d');
+      for(const tSec of points){
+        await new Promise(resSeek=>{
+          const tm=setTimeout(resSeek,1800);
+          vid.onseeked=()=>{
+            clearTimeout(tm);
+            try{ctx2d.drawImage(vid,0,0,w,h);frames.push(c.toDataURL('image/jpeg',0.76))}catch{}
+            resSeek();
+          };
+          try{vid.currentTime=tSec}catch{clearTimeout(tm);resSeek()}
+        });
+      }
+      const meta=`Video duration: ${dur.toFixed(1)}s, resolution: ${vid.videoWidth}x${vid.videoHeight}`;
+      URL.revokeObjectURL(url);
+      resolve({frames,meta});
+    };
+    vid.onerror=()=>{URL.revokeObjectURL(url);resolve({frames:[],meta:'Video attached'})};
+    vid.src=url;
+  });
+}
+
+function renderAttachPreview(){
+  const host=$('#attachPreview');
+  if(!host)return;
+  if(!pendingAttachments.length){host.hidden=true;host.innerHTML='';return}
+  host.hidden=false;
+  host.innerHTML=pendingAttachments.map((a,idx)=>`
+    <span class="attach-pill">
+      ${a.images&&a.images[0]?`<img src="${esc(a.images[0])}" alt="">`:''}
+      <span>${esc(a.name.slice(0,26))} (${Math.max(1,Math.round((a.size||0)/1024))}KB)</span>
+      <button type="button" data-rm-att="${idx}" aria-label="remove">×</button>
+    </span>`).join('');
+  host.querySelectorAll('[data-rm-att]').forEach(b=>b.onclick=()=>{
+    pendingAttachments.splice(Number(b.dataset.rmAtt),1);
+    renderAttachPreview();
+  });
+}
+
+const attachBtn=$('#attachBtn');
+if(attachBtn){
+  attachBtn.onclick=()=>{
+    const fileInput=document.createElement('input');
+    fileInput.type='file';
+    fileInput.multiple=true;
+    fileInput.accept='image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.xml,.log,.zip';
+    fileInput.onchange=async()=>{
+      const files=[...(fileInput.files||[])].slice(0,4);
+      if(!files.length)return;
+      setOrb('thinking');
+      for(const f of files){
+        const entry={name:f.name,type:f.type||'application/octet-stream',size:f.size,text:'',images:[]};
+        try{
+          if(f.type.startsWith('image/')){
+            const dataUrl=await resizeImageFile(f,1024,0.82);
+            if(dataUrl)entry.images.push(dataUrl);
+          }else if(f.type.startsWith('video/')){
+            const v=await extractVideoKeyframes(f);
+            entry.images=v.frames;
+            entry.text=v.meta;
+          }else if(f.type.startsWith('audio/')){
+            const ab=await f.slice(0,12*1024*1024).arrayBuffer();
+            const r=await fetch('/api/voice/transcribe',{method:'POST',headers:{'content-type':f.type||'audio/webm'},body:ab});
+            const d=await r.json().catch(()=>({}));
+            entry.text=d.text?('Audio transcript: '+d.text):'Audio file attached';
+          }else{
+            const sliceText=await f.slice(0,24000).text();
+            entry.text=sliceText.replace(/\u0000/g,'');
+          }
+        }catch{}
+        pendingAttachments.push(entry);
+      }
+      setOrb('idle');
+      renderAttachPreview();
+      notifyUser(lang==='ar'?'تم تجهيز الملفات':'Files Ready',files.map(f=>f.name).join(', ').slice(0,70));
+    };
+    fileInput.click();
+  };
+}
+
+// --- v16 Live Microphone Voice Call (Whisper Large v3 Turbo: Arabic, Darija, FR, EN) ---
+let mediaRec=null;
+let audioChunks=[];
+let isRecording=false;
+
+function speakAnswer(text){
+  try{
+    if(!('speechSynthesis' in window))return;
+    window.speechSynthesis.cancel();
+    const clean=String(text||'').replace(/[*_`#]/g,'').slice(0,480);
+    if(!clean)return;
+    const ut=new SpeechSynthesisUtterance(clean);
+    ut.lang=/[\u0600-\u06FF]/.test(clean)?'ar-SA':(lang==='fr'?'fr-FR':(lang==='es'?'es-ES':'en-US'));
+    ut.onstart=()=>setOrb('speaking');
+    ut.onend=()=>setOrb('idle');
+    ut.onerror=()=>setOrb('idle');
+    window.speechSynthesis.speak(ut);
+  }catch{}
+}
+
+const micBtn=$('#micBtn');
+if(micBtn){
+  micBtn.onclick=async()=>{
+    if(isRecording&&mediaRec){
+      isRecording=false;
+      micBtn.classList.remove('recording');
+      setOrb('thinking');
+      try{mediaRec.stop()}catch{}
+      return;
+    }
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+      const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+      if(!SR){notifyUser(lang==='ar'?'الميكروفون غير مدعوم في هذا المتصفح':'Microphone not supported');return}
+      const sr=new SR();
+      sr.lang=lang==='ar'?'ar-DZ':(lang==='fr'?'fr-FR':'en-US');
+      micBtn.classList.add('recording');
+      setOrb('listening');
+      sr.onresult=(ev)=>{
+        const tr=ev.results?.[0]?.[0]?.transcript||'';
+        micBtn.classList.remove('recording');
+        if(tr){lastInputWasVoice=true;$('#input').value=tr;send()}
+        else setOrb('idle');
+      };
+      sr.onerror=()=>{micBtn.classList.remove('recording');setOrb('idle')};
+      sr.start();
+      return;
+    }
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      audioChunks=[];
+      const mime=MediaRecorder.isTypeSupported('audio/webm')?'audio/webm':(MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'');
+      mediaRec=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+      mediaRec.ondataavailable=(e)=>{if(e.data&&e.data.size>0)audioChunks.push(e.data)};
+      mediaRec.onstop=async()=>{
+        stream.getTracks().forEach(tr=>tr.stop());
+        const blob=new Blob(audioChunks,{type:mediaRec.mimeType||'audio/webm'});
+        if(blob.size<200){setOrb('idle');return}
+        setOrb('thinking');
+        try{
+          const r=await fetch('/api/voice/transcribe',{
+            method:'POST',
+            headers:{'content-type':blob.type||'audio/webm'},
+            body:blob
+          });
+          const d=await r.json().catch(()=>({}));
+          if(r.ok&&d.ok&&d.text){
+            lastInputWasVoice=true;
+            $('#input').value=d.text;
+            await send();
+          }else{
+            setOrb('stressed');
+            setTimeout(()=>setOrb('idle'),1200);
+            notifyUser(lang==='ar'?'لم يُسمع صوت واضح':'Could not hear clearly');
+          }
+        }catch{
+          setOrb('idle');
+        }
+      };
+      mediaRec.start();
+      isRecording=true;
+      micBtn.classList.add('recording');
+      setOrb('listening');
+      notifyUser(lang==='ar'?'جاري الاستماع... اضغط الميكروفون مجدداً للإرسال':'Listening... tap mic again to send');
+    }catch{
+      notifyUser(lang==='ar'?'يرجى السماح بصلاحية الميكروفون':'Please allow microphone access');
+    }
+  };
+}
+
+applyCustomIdentity();
